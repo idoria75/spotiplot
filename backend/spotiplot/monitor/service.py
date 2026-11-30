@@ -1,0 +1,257 @@
+"""Polling loop: GET /me/player -> PlayTracker -> plays table.
+
+Never exits on errors: every failure becomes a state shown in /api/status,
+and the loop keeps polling at a slower pace.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import sqlite3
+import time
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from typing import Any, Literal
+
+from spotiplot.config import Settings
+from spotiplot.db import repo
+from spotiplot.monitor.tracker import FinishedPlay, PlayTracker
+from spotiplot.spotify.client import SpotifyClient
+from spotiplot.spotify.errors import (
+    NeedsLogin,
+    NotConfigured,
+    RateLimited,
+    SpotifyAPIError,
+    SpotifyUnavailable,
+)
+from spotiplot.spotify.models import PlayerSnapshot, parse_player, parse_track
+from spotiplot.spotify.tokens import TokenStore
+from spotiplot.timeutil import to_db, utcnow
+
+log = logging.getLogger(__name__)
+
+MonitorState = Literal[
+    "starting",
+    "not_configured",
+    "needs_login",
+    "running",
+    "rate_limited",
+    "unavailable",
+    "error",
+]
+
+PLAYING_INTERVAL = 3.0
+PAUSED_INTERVAL = 10.0
+IDLE_INTERVAL = 15.0
+ERROR_INTERVAL = 30.0
+LOGIN_WAIT_INTERVAL = 60.0
+# After failing this long, check recently-played for plays we missed.
+OUTAGE_RECONCILE_AFTER = 60.0
+# Tolerance when matching recently-played items to plays we already recorded.
+RECONCILE_MATCH_SLACK = timedelta(minutes=2)
+
+
+class MonitorService:
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        store: TokenStore,
+        client: SpotifyClient,
+        conn: sqlite3.Connection,
+        now: Callable[[], datetime] = utcnow,
+        mono: Callable[[], float] = time.monotonic,
+    ):
+        self.settings = settings
+        self.store = store
+        self.client = client
+        self.conn = conn
+        self.now = now
+        self.mono = mono
+        self.tracker = PlayTracker()
+
+        self.state: MonitorState = "starting"
+        self.last_error: str | None = None
+        self.last_poll_at: datetime | None = None
+        self.last_snapshot: PlayerSnapshot | None = None
+        self.retry_at: datetime | None = None
+
+        self._failing_since: float | None = None
+        self._reconcile_pending = True  # once at startup
+        self._wake = asyncio.Event()
+
+    # -- loop ----------------------------------------------------------------
+
+    async def run(self) -> None:
+        log.info("Monitor started")
+        while True:
+            self._wake.clear()
+            delay = await self.tick()
+            self.retry_at = self.now() + timedelta(seconds=delay)
+            try:
+                await asyncio.wait_for(self._wake.wait(), timeout=delay)
+            except TimeoutError:
+                pass
+
+    def wake(self, *, reconcile: bool = False) -> None:
+        """Poll now (e.g. right after login)."""
+        if reconcile:
+            self._reconcile_pending = True
+        self._wake.set()
+
+    async def tick(self) -> float:
+        """One poll. Returns seconds to wait before the next one."""
+        if not self.settings.configured:
+            return self._fail(
+                "not_configured", "Spotify credentials are not configured", LOGIN_WAIT_INTERVAL
+            )
+        if self.store.get() is None:
+            return self._fail("needs_login", None, LOGIN_WAIT_INTERVAL)
+
+        try:
+            data = await self.client.player()
+            self._record_raw(data)
+            snap = parse_player(data)
+            for play in self.tracker.observe(snap, self.now(), self.mono()):
+                self._save(play)
+        except NeedsLogin as e:
+            return self._fail("needs_login", str(e), LOGIN_WAIT_INTERVAL)
+        except NotConfigured as e:
+            return self._fail("not_configured", str(e), LOGIN_WAIT_INTERVAL)
+        except RateLimited as e:
+            return self._fail("rate_limited", str(e), e.retry_after)
+        except SpotifyUnavailable as e:
+            return self._fail("unavailable", str(e), ERROR_INTERVAL)
+        except SpotifyAPIError as e:
+            return self._fail("error", str(e), ERROR_INTERVAL)
+        except Exception as e:
+            log.exception("Unexpected monitor error")
+            return self._fail("error", repr(e), ERROR_INTERVAL)
+
+        self._succeed(snap)
+        # Reconcile after observing, so a track that ended during an outage is
+        # first closed by the tracker and then deduplicated, not inserted twice.
+        if self._reconcile_pending:
+            self._reconcile_pending = False
+            try:
+                await self.reconcile()
+            except Exception as e:
+                log.warning("Reconciling with recently-played failed: %r", e)
+
+        if snap.kind == "none":
+            return IDLE_INTERVAL
+        return PLAYING_INTERVAL if snap.is_playing else PAUSED_INTERVAL
+
+    def shutdown(self) -> None:
+        """Keep the current track if it already counts as a play."""
+        play = self.tracker.flush(self.now())
+        if play is not None:
+            self._save(play)
+
+    # -- recently-played backfill -------------------------------------------
+
+    async def reconcile(self) -> int:
+        """Insert plays missed while the monitor was down.
+
+        Only plays after the newest recorded one are considered, and nothing is
+        imported into an empty database (v2 starts fresh). Backfilled rows have
+        played_ms = NULL: recently-played has no skip information.
+        """
+        latest = repo.latest_play_started_at(self.conn)
+        if latest is None:
+            return 0
+        data = await self.client.recently_played(after_ms=int(latest.timestamp() * 1000))
+        inserted = 0
+        items = [i for i in data.get("items") or [] if isinstance(i, dict)]
+        for item in sorted(items, key=lambda i: str(i.get("played_at", ""))):
+            track = parse_track(item.get("track"))
+            played_at_raw = item.get("played_at")
+            if track is None or not isinstance(played_at_raw, str):
+                continue
+            try:
+                played_at = datetime.fromisoformat(played_at_raw)
+            except ValueError:
+                continue
+            # played_at is when playback of the track was logged (around its end).
+            started_at = played_at - timedelta(milliseconds=track.duration_ms)
+            if repo.play_exists_between(
+                self.conn,
+                track.uri,
+                started_at - RECONCILE_MATCH_SLACK,
+                played_at + RECONCILE_MATCH_SLACK,
+            ):
+                continue
+            context = item.get("context") if isinstance(item.get("context"), dict) else {}
+            repo.record_play(
+                self.conn,
+                track=track,
+                started_at=started_at,
+                ended_at=played_at,
+                played_ms=None,
+                outcome="play",
+                context_uri=context.get("uri"),
+                context_type=context.get("type"),
+                shuffle_state=None,
+            )
+            inserted += 1
+        if inserted:
+            log.info("Backfilled %d play(s) from recently-played", inserted)
+        return inserted
+
+    # -- helpers -------------------------------------------------------------
+
+    def _save(self, play: FinishedPlay) -> None:
+        repo.record_play(
+            self.conn,
+            track=play.track,
+            started_at=play.started_at,
+            ended_at=play.ended_at,
+            played_ms=play.played_ms,
+            outcome=play.outcome,
+            context_uri=play.context_uri,
+            context_type=play.context_type,
+            shuffle_state=play.shuffle_state,
+        )
+        log.info(
+            "%s: %s - %s (%d/%d ms)",
+            play.outcome.upper(),
+            play.track.artist_names,
+            play.track.title,
+            play.played_ms,
+            play.track.duration_ms,
+        )
+
+    def _succeed(self, snap: PlayerSnapshot) -> None:
+        if self._failing_since is not None:
+            if self.mono() - self._failing_since >= OUTAGE_RECONCILE_AFTER:
+                self._reconcile_pending = True
+            log.info("Monitor recovered from %s", self.state)
+        self._failing_since = None
+        self.state = "running"
+        self.last_error = None
+        self.last_poll_at = self.now()
+        self.last_snapshot = snap
+
+    def _fail(self, state: MonitorState, error: str | None, delay: float) -> float:
+        if self.state != state:
+            log.warning("Monitor state -> %s%s", state, f": {error}" if error else "")
+        if self._failing_since is None:
+            self._failing_since = self.mono()
+        self.state = state
+        self.last_error = error
+        return max(delay, 1.0)
+
+    def _record_raw(self, data: Any) -> None:
+        if self.settings.record_dir is None:
+            return
+        try:
+            self.settings.record_dir.mkdir(parents=True, exist_ok=True)
+            now = self.now()
+            path = self.settings.record_dir / f"player-{now:%Y%m%d}.jsonl"
+            with path.open("a", encoding="utf-8") as f:
+                line = {"at": to_db(now), "mono": self.mono(), "response": data}
+                f.write(json.dumps(line) + "\n")
+        except OSError as e:
+            log.warning("Could not record raw player response: %r", e)
