@@ -1,0 +1,11 @@
+{
+  "device": {"id": "d1", "is_active": true, "name": "MacBook", "type": "Computer"},
+  "shuffle_state": false,
+  "smart_shuffle": false,
+  "repeat_state": "off",
+  "context": null,
+  "progress_ms": 4000,
+  "is_playing": true,
+  "item": null,
+  "currently_playing_type": "ad"
+}

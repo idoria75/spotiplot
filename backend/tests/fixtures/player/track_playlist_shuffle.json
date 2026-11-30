@@ -1,0 +1,23 @@
+{
+  "device": {"id": "d1", "is_active": true, "is_private_session": false, "is_restricted": false, "name": "MacBook", "type": "Computer", "volume_percent": 60, "supports_volume": true},
+  "shuffle_state": true,
+  "smart_shuffle": false,
+  "repeat_state": "off",
+  "timestamp": 1764512345000,
+  "context": {"type": "playlist", "href": "https://api.spotify.com/v1/playlists/37i9dQZF1DX0XUsuxWHRQd", "external_urls": {"spotify": "https://open.spotify.com/playlist/37i9dQZF1DX0XUsuxWHRQd"}, "uri": "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd"},
+  "progress_ms": 61234,
+  "is_playing": true,
+  "item": {
+    "album": {"album_type": "album", "name": "In Rainbows", "uri": "spotify:album:5vkqYmiPBYLaalcmjujWxK", "release_date": "2007-12-28", "images": []},
+    "artists": [{"name": "Radiohead", "uri": "spotify:artist:4Z8W4fKeB5YxbusRsdQVPb", "type": "artist"}],
+    "duration_ms": 318680,
+    "explicit": false,
+    "is_local": false,
+    "name": "Reckoner",
+    "track_number": 7,
+    "type": "track",
+    "uri": "spotify:track:02ppMPbg1OtEdHgoPqoqju"
+  },
+  "currently_playing_type": "track",
+  "actions": {"disallows": {"resuming": true}}
+}

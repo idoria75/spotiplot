@@ -1,0 +1,10 @@
+{
+  "device": {"id": "d1", "is_active": true, "name": "MacBook", "type": "Computer"},
+  "shuffle_state": false,
+  "repeat_state": "off",
+  "context": {"type": "show", "uri": "spotify:show:xyz"},
+  "progress_ms": 2000,
+  "is_playing": true,
+  "item": {"name": "Episode 1", "type": "episode", "uri": "spotify:episode:ep1", "duration_ms": 3600000, "show": {"name": "Some show"}},
+  "currently_playing_type": "episode"
+}

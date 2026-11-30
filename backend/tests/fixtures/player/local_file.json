@@ -1,0 +1,19 @@
+{
+  "device": {"id": "d1", "is_active": true, "name": "MacBook", "type": "Computer"},
+  "shuffle_state": false,
+  "smart_shuffle": false,
+  "repeat_state": "off",
+  "context": {"type": "playlist", "uri": "spotify:playlist:mine"},
+  "progress_ms": 3000,
+  "is_playing": true,
+  "item": {
+    "album": {"name": "", "uri": null},
+    "artists": [{"name": "Local Artist", "uri": null}],
+    "duration_ms": 180000,
+    "is_local": true,
+    "name": "demo",
+    "type": "track",
+    "uri": "spotify:local:Local+Artist::demo:180"
+  },
+  "currently_playing_type": "track"
+}

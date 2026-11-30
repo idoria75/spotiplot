@@ -1,0 +1,18 @@
+{
+  "device": {"id": "d1", "is_active": true, "name": "MacBook", "type": "Computer"},
+  "shuffle_state": true,
+  "smart_shuffle": true,
+  "repeat_state": "off",
+  "context": {"type": "collection", "uri": "spotify:user:someone:collection"},
+  "progress_ms": 5000,
+  "is_playing": true,
+  "item": {
+    "album": {"name": "A", "uri": "spotify:album:a"},
+    "artists": [{"name": "X", "uri": "spotify:artist:x"}],
+    "duration_ms": 200000,
+    "name": "Song",
+    "type": "track",
+    "uri": "spotify:track:liked1"
+  },
+  "currently_playing_type": "track"
+}
