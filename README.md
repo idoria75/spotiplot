@@ -5,7 +5,7 @@ you skip into a single SQLite file, so you can see what you really listen to.
 
 > **v2 is in progress.** Stage 1 (this version) is the collector, plus a small status page.
 > Coming next: the dashboard (Stage 2) and a "fair shuffle" that favours your least-played songs
-> (Stage 3). See [SPOTIPLOT_PLAN.md](SPOTIPLOT_PLAN.md). The v1 code (spotipy + MySQL + Metabase)
+> (Stage 3). See [SPOTIPLOT_PLAN.md](SPOTIPLOT_PLAN.md) and [HANDOVER.md](HANDOVER.md). The v1 code (spotipy + MySQL + Metabase)
 > is still available under the `v1` tag.
 
 ## How it works
