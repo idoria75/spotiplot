@@ -8,6 +8,8 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "httpx>=0.28",
+    # IANA time zones for zoneinfo where the OS has none (slim images, Windows).
+    "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]

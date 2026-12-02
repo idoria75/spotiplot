@@ -61,5 +61,12 @@ async def status(ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
             "next_poll_at": to_db(m.retry_at) if m.retry_at else None,
             "now_playing": now_playing,
         },
+        "library": {
+            "state": ctx.library.state,
+            "last_error": ctx.library.last_error,
+            "last_sync_at": to_db(ctx.library.last_sync_at) if ctx.library.last_sync_at else None,
+            "next_sync_at": to_db(ctx.library.next_sync_at) if ctx.library.next_sync_at else None,
+            "last_result": ctx.library.last_result,
+        },
         "stats": repo.play_counts(ctx.conn),
     }

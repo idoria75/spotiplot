@@ -4,14 +4,17 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import httpx
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
-from spotiplot.api import auth, pages, status
+from spotiplot.api import auth, contexts, pages, stats, status
 from spotiplot.config import Settings
 from spotiplot.context import AppContext
 from spotiplot.db import connect
+from spotiplot.library.sync import LibrarySync
 from spotiplot.monitor.service import MonitorService
 from spotiplot.spotify.client import SpotifyClient
 from spotiplot.spotify.oauth import OAuth
@@ -38,15 +41,30 @@ def create_app(
         oauth = OAuth(settings, store, http)
         client = SpotifyClient(oauth, http)
         monitor = MonitorService(settings=settings, store=store, client=client, conn=conn)
+        library = LibrarySync(settings=settings, store=store, client=client, conn=conn)
         app.state.ctx = AppContext(
-            settings=settings, conn=conn, store=store, oauth=oauth, client=client, monitor=monitor
+            settings=settings,
+            conn=conn,
+            store=store,
+            oauth=oauth,
+            client=client,
+            monitor=monitor,
+            library=library,
         )
-        task = asyncio.create_task(monitor.run(), name="monitor") if start_monitor else None
+        tasks = (
+            [
+                asyncio.create_task(monitor.run(), name="monitor"),
+                asyncio.create_task(library.run(), name="library-sync"),
+            ]
+            if start_monitor
+            else []
+        )
         try:
             yield
         finally:
-            if task is not None:
+            for task in tasks:
                 task.cancel()
+            for task in tasks:
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
             monitor.shutdown()
@@ -56,7 +74,15 @@ def create_app(
     app = FastAPI(title="spotiplot", version="2.0.0.dev0", lifespan=lifespan)
     app.include_router(auth.router)
     app.include_router(status.router)
-    app.include_router(pages.router)
+    app.include_router(stats.router)
+    app.include_router(contexts.router)
+    static = settings.static_dir or Path(__file__).parent / "static"
+    if (static / "index.html").is_file():
+        # The React dashboard. Mounted last so /api and /auth routes win.
+        app.mount("/", StaticFiles(directory=static, html=True), name="ui")
+    else:
+        # No frontend build (backend-only development): the Stage 1 status page.
+        app.include_router(pages.router)
     return app
 
 

@@ -92,3 +92,14 @@ def test_monitor_runs_in_background(settings):
     app = create_app(settings, transport=httpx.MockTransport(spotify_mock))
     with TestClient(app) as c:
         assert c.get("/api/status").json()["monitor"]["state"] in {"starting", "needs_login"}
+
+
+def test_serves_built_frontend_when_present(tmp_path):
+    static = tmp_path / "dist"
+    static.mkdir()
+    (static / "index.html").write_text("<!doctype html><div id=root></div>")
+    settings = Settings("cid", "secret", "https://spotiplot.test", tmp_path, static_dir=static)
+    with make_client(settings) as c:
+        assert "id=root" in c.get("/").text
+        assert c.get("/api/status").json()["auth"]["state"] == "needs_login"
+        assert c.get("/auth/login").status_code == 302

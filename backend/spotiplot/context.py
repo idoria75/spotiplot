@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass, field
 
 from spotiplot.config import Settings
+from spotiplot.library.sync import LibrarySync
 from spotiplot.monitor.service import MonitorService
 from spotiplot.spotify.client import SpotifyClient
 from spotiplot.spotify.oauth import OAuth
@@ -44,4 +45,5 @@ class AppContext:
     oauth: OAuth
     client: SpotifyClient
     monitor: MonitorService
+    library: LibrarySync
     login_states: LoginStates = field(default_factory=LoginStates)

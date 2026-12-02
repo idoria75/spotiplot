@@ -13,6 +13,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -22,6 +23,7 @@ from spotiplot.spotify.oauth import OAuth, retry_after_seconds
 log = logging.getLogger(__name__)
 
 API_BASE = "https://api.spotify.com/v1"
+PAGE_SIZE = 50
 
 
 def backoff_seconds(attempt: int) -> float:
@@ -94,6 +96,31 @@ class SpotifyClient:
         if after_ms is not None:
             params["after"] = after_ms
         return await self.request("GET", "/me/player/recently-played", params=params) or {}
+
+    # -- library (Stage 2 context sync); all offset-paged, PAGE_SIZE items per page -----
+
+    async def my_playlists(self, *, offset: int = 0) -> dict[str, Any]:
+        params = {"limit": PAGE_SIZE, "offset": offset}
+        return await self.request("GET", "/me/playlists", params=params) or {}
+
+    async def playlist_items(self, playlist_id: str, *, offset: int = 0) -> dict[str, Any]:
+        """Only works for playlists the user owns or collaborates on (Feb 2026 change)."""
+        params = {"limit": PAGE_SIZE, "offset": offset}
+        path = f"/playlists/{quote(playlist_id, safe='')}/items"
+        return await self.request("GET", path, params=params) or {}
+
+    async def saved_tracks(self, *, offset: int = 0, limit: int = PAGE_SIZE) -> dict[str, Any]:
+        """Liked Songs, most recently added first."""
+        params = {"limit": limit, "offset": offset}
+        return await self.request("GET", "/me/tracks", params=params) or {}
+
+    async def album(self, album_id: str) -> dict[str, Any]:
+        return await self.request("GET", f"/albums/{quote(album_id, safe='')}") or {}
+
+    async def album_tracks(self, album_id: str, *, offset: int = 0) -> dict[str, Any]:
+        params = {"limit": PAGE_SIZE, "offset": offset}
+        path = f"/albums/{quote(album_id, safe='')}/tracks"
+        return await self.request("GET", path, params=params) or {}
 
 
 def _error_message(resp: httpx.Response) -> str:
