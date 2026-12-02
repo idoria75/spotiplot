@@ -51,8 +51,11 @@ async def callback(
         me = await ctx.client.me()
         name = me.get("display_name") or me.get("id") or ""
         repo.set_setting(ctx.conn, "spotify_display_name", name)
+        if me.get("id"):
+            repo.set_setting(ctx.conn, "spotify_user_id", me["id"])
     except SpotifyError as e:
         log.warning("GET /me failed after login: %s", e)
 
     ctx.monitor.wake(reconcile=True)
+    ctx.library.wake()
     return _back_home()

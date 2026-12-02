@@ -4,8 +4,11 @@ import logging
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime
+from functools import lru_cache
 from importlib import resources
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 log = logging.getLogger(__name__)
 
@@ -20,8 +23,25 @@ def connect(path: Path | str) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA busy_timeout=5000")
+    conn.create_function("local_ts", 2, local_ts, deterministic=True)
     migrate(conn)
     return conn
+
+
+@lru_cache(maxsize=16)
+def _zone(name: str) -> ZoneInfo:
+    return ZoneInfo(name)
+
+
+def local_ts(ts: str | None, tz: str) -> str | None:
+    """SQL function local_ts(utc_text, 'Europe/Madrid') -> 'YYYY-MM-DD HH:MM:SS' local time.
+
+    SQLite only knows UTC and fixed offsets; this one follows DST, so day and hour
+    buckets are right all year. The result works with SQLite's date functions.
+    """
+    if ts is None:
+        return None
+    return datetime.fromisoformat(ts).astimezone(_zone(tz)).strftime("%Y-%m-%d %H:%M:%S")
 
 
 @contextmanager

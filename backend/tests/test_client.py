@@ -258,3 +258,28 @@ def test_authorize_url_has_all_scopes(settings, store):
     assert "user-modify-playback-state" in scopes and "user-library-read" in scopes
     assert url.params["redirect_uri"] == "https://spotiplot.test/auth/callback"
     assert url.params["state"] == "st"
+
+
+async def test_library_endpoints_use_new_paths_and_offset_paging(client, router):
+    api = "https://api.spotify.com/v1"
+    for path in (
+        "/me/playlists",
+        "/playlists/p%2F1/items",
+        "/me/tracks",
+        "/albums/a1",
+        "/albums/a1/tracks",
+    ):
+        router.add("GET", api + path, httpx.Response(200, json={"items": []}))
+    await client.my_playlists(offset=50)
+    await client.playlist_items("p/1", offset=100)  # ids are quoted into the path
+    await client.saved_tracks(offset=0, limit=1)
+    await client.album("a1")
+    await client.album_tracks("a1", offset=50)
+    params = [dict(c.url.params) for c in router.calls]
+    assert params == [
+        {"limit": "50", "offset": "50"},
+        {"limit": "50", "offset": "100"},
+        {"limit": "1", "offset": "0"},
+        {},
+        {"limit": "50", "offset": "50"},
+    ]

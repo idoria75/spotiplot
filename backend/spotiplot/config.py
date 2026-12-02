@@ -15,6 +15,10 @@ class Settings:
     # When set, every raw GET /me/player response is appended to a JSONL file here.
     # Useful for building test fixtures and for the Stage 3 spike.
     record_dir: Path | None = None
+    # Default time zone for day/hour buckets when the client doesn't send one.
+    timezone: str = "UTC"
+    # Built frontend (frontend/dist). Unset: the copy packaged at spotiplot/static, if any.
+    static_dir: Path | None = None
 
     @property
     def configured(self) -> bool:
@@ -41,4 +45,8 @@ class Settings:
             public_url=env.get("PUBLIC_URL", "").strip(),
             data_dir=Path(env.get("SPOTIPLOT_DATA_DIR", "./data")),
             record_dir=Path(record_dir) if record_dir else None,
+            timezone=env.get("TZ", "").strip() or "UTC",
+            static_dir=Path(static_dir)
+            if (static_dir := env.get("SPOTIPLOT_STATIC_DIR"))
+            else None,
         )
