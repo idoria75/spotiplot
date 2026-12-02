@@ -1,7 +1,9 @@
 services:
   spotiplot:
+    # `docker compose up -d` pulls the prebuilt image (amd64 + arm64) from GitHub;
+    # `docker compose up -d --build` builds it from this checkout instead.
+    image: ghcr.io/idoria75/spotiplot:${SPOTIPLOT_TAG:-latest}
     build: .
-    image: spotiplot:latest
     restart: unless-stopped
     env_file: .env
     ports:

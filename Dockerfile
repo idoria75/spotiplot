@@ -1,16 +1,27 @@
-# Stage 2 will add a frontend build stage in front of this one.
+# Stage 1: build the React dashboard. Its output is plain static files, so it is
+# built once on the build machine's own platform, even for a multi-arch image.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS frontend
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+# Stage 2: the Python service, which also serves the dashboard.
 FROM python:3.13-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    SPOTIPLOT_DATA_DIR=/data
+    SPOTIPLOT_DATA_DIR=/data \
+    SPOTIPLOT_STATIC_DIR=/app/static
 
 WORKDIR /app
 COPY backend/pyproject.toml backend/
 COPY backend/spotiplot backend/spotiplot
 RUN pip install ./backend
+COPY --from=frontend /frontend/dist /app/static
 
 RUN useradd --system --uid 10001 --no-create-home spotiplot \
     && mkdir -p /data && chown spotiplot /data
