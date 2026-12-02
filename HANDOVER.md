@@ -1,18 +1,18 @@
 # Spotiplot v2 — Handover
 
-Last updated: 2026-12-01 · Branch `v2` · Plan: [SPOTIPLOT_PLAN.md](SPOTIPLOT_PLAN.md)
+Last updated: 2026-12-02 · Branch `v2` · Plan: [SPOTIPLOT_PLAN.md](SPOTIPLOT_PLAN.md)
 
 ## 1. Where we stand
 
 | Stage | Status |
 |---|---|
 | Stage 1 — Collector (OAuth, Spotify client, play/skip tracking, SQLite, Docker) | **Code complete; running locally.** Day-long acceptance check pending. |
-| Stage 2 — Dashboard (React + FastAPI) | Not started. Three open decisions (§7). |
+| Stage 2 — Dashboard (React + FastAPI) | **Code complete, unverified**: backend tested; frontend builds and was smoke-tested against synthetic data, but never looked at in a browser. Docker image and CI not yet run. |
 | Stage 3 — Fair shuffle | Not started. Begins with a spike on the real account. |
 
 What is confirmed:
 
-- 60 unit/integration tests pass; `ruff check` and `ruff format --check` are clean.
+- 78 backend tests pass; `npm run build` (tsc + Vite) is clean; `ruff check` and `ruff format --check` are clean.
 - The Docker image builds and boots. Without credentials it reports `not_configured` and keeps running.
 - On 2026-12-01 it ran on the owner's Mac (`PUBLIC_URL=http://127.0.0.1:8000`). Login worked, and the monitor reached `running` and showed the current track and the share heard.
 
@@ -57,8 +57,13 @@ Browser ──HTTPS──▶ reverse proxy ──▶ :8000  uvicorn / FastAPI  (
 | `monitor/service.py` | Polling loop, error states, adaptive intervals, recently-played backfill, raw-response recording |
 | `db/database.py` | `connect()` (WAL, foreign keys), migration runner, `transaction()` |
 | `db/migrations/001_initial.sql` | Schema (§5) |
-| `db/repo.py` | All SQL used so far |
+| `db/migrations/002_contexts.sql` | `contexts` + `context_tracks` (Stage 2) |
+| `db/repo.py` | Plays, tracks and settings writes |
+| `db/library.py` | Writes for synced contexts |
+| `db/stats.py` | All read-only stats/coverage SQL. Registers nothing; uses the `local_ts(ts, tz)` SQL function that `database.connect()` registers (DST-correct local time) |
+| `library/sync.py` | `LibrarySync`: background sync of owned/collaborative playlists (by `snapshot_id`), Liked Songs (first-page fingerprint), and played albums (once). Startup +20 s, every 6 h, after login, or `POST /api/contexts/sync` |
 | `api/auth.py`, `api/status.py`, `api/pages.py` | HTTP routes |
+| `api/stats.py`, `api/contexts.py` | `/api/stats/{overview,top,timeline,heatmap,skips}`, `/api/contexts`, `/api/contexts/{uri}/coverage`. Shared filter: `from`/`to` local dates (inclusive) + `tz` (IANA; default env `TZ`, else UTC) |
 
 Tests are in `backend/tests/`: `test_tracker.py` (state machine scenarios), `test_client.py` (HTTP error handling via `httpx.MockTransport`), `test_monitor.py` (service → SQLite), `test_api.py` (login flow), `test_models.py` (parsing the fixture files).
 
@@ -85,7 +90,8 @@ Tests are in `backend/tests/`: `test_tracker.py` (state machine scenarios), `tes
 
 - `tracks(uri PK, title, artists JSON [{name, uri}], album, album_uri, duration_ms, first_seen_at)`
 - `plays(id, track_uri FK, started_at, ended_at, played_ms NULL=backfilled, outcome play|skip, context_uri, context_type, shuffle_state off|shuffle|smart, source organic|fair_shuffle, session_id)`. Indexed on `started_at` and `(track_uri, started_at)`.
-- `settings(key, value)`: currently `spotify_display_name`.
+- `settings(key, value)`: `spotify_display_name`, `spotify_user_id` (needed for the Liked Songs URI `spotify:user:<id>:collection`).
+- `contexts(uri PK, type playlist|album|collection, name, snapshot_id, synced_at)` and `context_tracks(context_uri FK cascade, position, track_uri FK)`. Synced tracks are upserted into `tracks`, so never-played songs have rows there too.
 - `schema_migrations(version, applied_at)`
 
 Places where this differs from the plan: `album_uri` and `ended_at` were added, and `artists` is stored as JSON rather than a joined string, so names like "Tyler, The Creator" stay in one piece.
@@ -125,31 +131,43 @@ python3 -m venv .venv
 4. **Deploy to the home server:** set the real `PUBLIC_URL`, add its Redirect URI to the Spotify app, and protect access at the proxy or with LAN/VPN only.
 5. **Merge:** when Stage 1 is accepted, open a PR from `v2` into `master`.
 
-### Stage 2: open decisions (owner to answer before starting)
+### Stage 2: decisions (owner, 2026-12-02)
 
-| # | Question | Suggestion |
+| # | Question | Decision |
 |---|---|---|
-| 1 | Charting library | Whatever the owner's other React apps use; otherwise Recharts or ECharts |
-| 2 | How to protect the UI (it will control playback) | Auth at the reverse proxy, or LAN/VPN only |
-| 3 | Publish prebuilt GHCR images (amd64 + arm64)? | Yes |
+| 1 | Charting library | **ECharts** |
+| 2 | How to protect the UI | **LAN/VPN only for now**: no auth in spotiplot or at the proxy; README must say not to expose it publicly |
+| 3 | Publish prebuilt GHCR images (amd64 + arm64)? | **Yes** |
 
-### Stage 2 work (see the plan)
+### Stage 2 work
 
-These two can start before the decisions are made:
+Done (2026-12-02):
 
-- **Context sync:** a new migration with `contexts` and `context_tracks`, filled from `/me/playlists`, `/playlists/{id}/items`, `/me/tracks` and `/albums/{id}`.
-- **Read-only stats endpoints:** overview, top lists, timeline, heatmap and skips.
+- **Context sync** (`library/sync.py`, migration 002). Not yet run against the real API; the Feb 2026 shapes (`items`/`item`) are handled along with the older `tracks`/`track`.
+- **Stats endpoints** (`api/stats.py`, `api/contexts.py`, `db/stats.py`), plus a `library` block in `/api/status`.
 
-Then:
+Also done (2026-12-02):
 
-- **React + Vite frontend:** replaces `api/pages.py`.
-- **Delivery:** multi-stage Docker build, GitHub Actions CI, and a README with screenshots.
+- **Frontend** in `frontend/` (React 19, Vite 8, TypeScript 7, ECharts 6). Hash routing (`#/time`, `#/playlists/<uri>` …), so the backend needs no SPA fallback. Pages: Overview · Over time · Playlists (+ detail) · Skipped · Status. One shared date filter (presets stored in localStorage) sends the browser's time zone. Chart colors follow the validated dataviz palette (light and dark); every chart has a table view.
+- **Serving:** `main.py` mounts `SPOTIPLOT_STATIC_DIR` (default `spotiplot/static`) at `/` when it holds an `index.html`; otherwise the old `api/pages.py` status page is used.
+- **Delivery:** multi-stage `Dockerfile` (Node build stage on `$BUILDPLATFORM` → `/app/static`), `docker-compose.yaml` pulls `ghcr.io/idoria75/spotiplot` (or builds with `--build`), `.github/workflows/ci.yml` (ruff + pytest, `npm run build`, then a buildx amd64+arm64 image pushed on `master`/`v2`/`vX.Y.Z`). README rewritten for the dashboard.
+
+Still to do for Stage 2:
+
+1. **Look at it**: open every page on a phone and a desktop, in light and dark mode, and fix layout issues. No browser was available in the dev container.
+2. **Build the image** (`docker compose up -d --build`); this Dockerfile has not been built yet.
+3. **First CI run**: push `v2` and check all three jobs. After the first push, make the GHCR package public (GitHub → Packages → spotiplot → settings) so `docker compose pull` works without login.
+4. **Real data**: check the library sync against the real account and the four views against real listening (plan acceptance criteria).
+5. **Screenshots** for the README.
 
 ### Stage 3
 
 Run the queue-behaviour spike (plan §3.0) on the real account; it can happen alongside Stage 2. Then build the weighting engine, the one-ahead queue feeder, and the shuffle UI.
 
 ## 8. Known limitations and caveats
+
+- **Track relinking.** A playlist can hold one URI while the player reports another for the same song (market relinking; `linked_from` was removed from the API). Coverage would then show the song as never played. Watch for this in real data.
+- **Others' playlists** are not synced (Spotify no longer serves their items), so they have no coverage view.
 
 - **Up to 50 missed plays.** The backfill can only recover 50 plays per outage, and has no skip information for them.
 - **Long outages.** If an outage lasts long enough for the open track to end unseen, it is closed when polling resumes and credited with up to its remaining time, so it most likely counts as a play.

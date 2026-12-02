@@ -1,11 +1,11 @@
 # Spotiplot
 
 Self-hosted tracker for your Spotify listening. It records every song you play and every song
-you skip into a single SQLite file, so you can see what you really listen to.
+you skip into a single SQLite file, and shows what you really listen to in a phone-friendly
+dashboard.
 
-> **v2 is in progress.** Stage 1 (this version) is the collector, plus a small status page.
-> Coming next: the dashboard (Stage 2) and a "fair shuffle" that favours your least-played songs
-> (Stage 3). See [SPOTIPLOT_PLAN.md](SPOTIPLOT_PLAN.md) and [HANDOVER.md](HANDOVER.md). The v1 code (spotipy + MySQL + Metabase)
+> **v2 is in progress.** Stages 1 (collector) and 2 (dashboard) are here. Coming next: a
+> "fair shuffle" that favours your least-played songs (Stage 3). See [SPOTIPLOT_PLAN.md](SPOTIPLOT_PLAN.md) and [HANDOVER.md](HANDOVER.md). The v1 code (spotipy + MySQL + Metabase)
 > is still available under the `v1` tag.
 
 ## How it works
@@ -18,6 +18,24 @@ you skip into a single SQLite file, so you can see what you really listen to.
 - If Spotify revokes or expires your login (refresh tokens last 6 months), the service keeps
   running and the status page asks you to log in again.
 
+## The dashboard
+
+| Page | Shows |
+|---|---|
+| **Overview** | Listening time, plays, skips, distinct songs/artists/albums, what's playing now, and the most played songs, artists and albums |
+| **Over time** | Plays and skips per day or week, and a weekday × hour heatmap in your time zone |
+| **Playlists** | For each of your playlists, Liked Songs and played albums: how many songs you have actually heard, the play-count spread, the least-played songs and the most skipped ones |
+| **Skipped** | The songs you skip most, with skip rate and where in the song you usually skip. Each links to Spotify so you can remove it there (spotiplot never edits your playlists) |
+| **Status** | Spotify login (and renewal), recorder and library-sync state |
+
+One date filter (7 / 30 / 90 days, 12 months, all time, or custom) applies to every chart on the
+page. Every chart has a table view.
+
+Playlist coverage needs the track lists of your playlists. spotiplot copies them in the
+background every 6 hours (or when you press *Sync library now*): playlists you own or collaborate
+on, Liked Songs, and albums you have played. Spotify no longer lets apps read other people's
+playlists, so those don't appear.
+
 ## Requirements
 
 - A Spotify **Premium** account. Spotify requires Premium for the owner of a development-mode app.
@@ -25,19 +43,25 @@ you skip into a single SQLite file, so you can see what you really listen to.
 - An **HTTPS** address for it, normally through a reverse proxy. Spotify only accepts HTTPS
   redirect URIs, or `http://127.0.0.1` for local testing.
 
+> **Keep it private: LAN or VPN only.** spotiplot has no login of its own. Anyone who can open
+> the dashboard sees your listening history and can link a different Spotify account (and, from
+> Stage 3, control playback). Don't expose it to the internet. If you do put it on a public
+> proxy, put authentication in front of it.
+
 ## Setup
 
 1. **Create a Spotify app** at <https://developer.spotify.com/dashboard>. Select *Web API*.
 2. **Set the Redirect URI** to `https://<your-domain>/auth/callback`.
 3. **Configure:** `cp .env.example .env`, then fill in `SPOTIFY_CLIENT_ID`,
    `SPOTIFY_CLIENT_SECRET` and `PUBLIC_URL` (`https://<your-domain>`).
-4. **Start:** `docker compose up -d --build`, and point your reverse proxy at port 8000.
-5. **Log in:** open `https://<your-domain>` and click *Log in with Spotify*.
+4. **Start:** `docker compose up -d`, and point your reverse proxy at port 8000. This pulls the
+   prebuilt image (`ghcr.io/idoria75/spotiplot`, amd64 and arm64). Use
+   `docker compose up -d --build` to build it from your checkout instead.
+5. **Log in:** open `https://<your-domain>`, go to *Status* and click *Log in with Spotify*.
 
-That's it. Listen to some music and watch the counters on the status page.
+That's it. Listen to some music; the charts fill in as plays are recorded.
 
-> **Security:** anyone who can reach the page can open the login flow. Until Stage 2 adds
-> protection, keep spotiplot behind your proxy's authentication or on your LAN/VPN.
+To update: `docker compose pull && docker compose up -d`.
 
 ### Trying it locally
 
@@ -60,6 +84,8 @@ Main tables:
 | `tracks` | `uri`, `title`, `artists` (JSON array), `album`, `album_uri`, `duration_ms`, `first_seen_at` |
 | `plays` | `track_uri`, `started_at`, `ended_at`, `played_ms` (NULL when backfilled), `outcome` (`play`/`skip`), `context_uri`, `context_type`, `shuffle_state`, `source`, `session_id` |
 | `settings` | key/value |
+| `contexts` | Synced playlists, Liked Songs and albums: `uri`, `type`, `name`, `snapshot_id`, `synced_at` |
+| `context_tracks` | `context_uri`, `position`, `track_uri` |
 
 Timestamps are UTC ISO 8601 strings. Example query:
 
@@ -72,10 +98,22 @@ sqlite3 spotiplot.db "SELECT t.title, COUNT(*) FROM plays p JOIN tracks t ON t.u
 
 | Endpoint | |
 |---|---|
-| `GET /` | Status page |
+| `GET /` | Dashboard |
 | `GET /auth/login` | Starts the Spotify login |
 | `GET /auth/callback` | Spotify redirects here |
-| `GET /api/status` | Login state, days until the login expires, monitor state, now playing, counts |
+| `GET /api/status` | Login state, days until the login expires, monitor and library-sync state, now playing, counts |
+| `GET /api/stats/overview` | Totals for the period |
+| `GET /api/stats/top?by=track\|artist\|album&limit=` | Most played |
+| `GET /api/stats/timeline?bucket=day\|week` | Plays, skips and listening time per local day or week (weeks start Monday) |
+| `GET /api/stats/heatmap` | 7 × 24 cells, weekday 0 = Monday |
+| `GET /api/stats/skips?min_skips=&context=&limit=` | Most skipped songs, optionally only those in one playlist |
+| `GET /api/contexts` | Synced playlists/albums with how much of each you have heard |
+| `GET /api/contexts/{uri}/coverage?limit=` | Play-count distribution and least-played songs of one of them |
+| `POST /api/contexts/sync` | Sync the library now |
+
+All `/api/stats` endpoints take `from` and `to` (local dates, inclusive) and `tz` (an IANA time
+zone such as `Europe/Madrid`; default: the `TZ` setting, else UTC). Interactive docs are at
+`/docs`.
 
 ## Development
 
@@ -89,6 +127,25 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 set -a; source ../.env; set +a
 SPOTIPLOT_DATA_DIR=../data .venv/bin/uvicorn spotiplot.main:app --reload
 ```
+
+The dashboard lives in `frontend/` (React, Vite, TypeScript, ECharts). With the backend running
+on port 8000:
+
+```sh
+cd frontend
+npm install
+npm run dev        # http://localhost:5173, forwards /api and /auth to :8000
+npm run build      # type-check + production build into frontend/dist
+```
+
+To have the backend serve a build, set `SPOTIPLOT_STATIC_DIR=../frontend/dist`. Without a build
+it serves a minimal status page.
+
+A new chart is one SQL query in `backend/spotiplot/db/stats.py`, one endpoint in
+`backend/spotiplot/api/stats.py` and one component in `frontend/src/pages/`.
+
+CI (`.github/workflows/ci.yml`) lints and tests both halves, then builds the image for amd64 and
+arm64 and pushes it to GHCR on pushes to `master`/`v2` and on `vX.Y.Z` tags.
 
 Set `SPOTIPLOT_RECORD_DIR` to save every raw `GET /me/player` response as JSONL. That's useful
 for turning real listening into test fixtures.

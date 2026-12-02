@@ -6,3 +6,6 @@ data
 **/.pytest_cache
 **/.ruff_cache
 backend/tests
+**/node_modules
+frontend/dist
+backend/spotiplot/static
