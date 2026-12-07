@@ -5,7 +5,10 @@ and only refetches what changed:
 - playlists: when their snapshot_id changes; only owned or collaborative ones, since
   Spotify serves playlist items for nothing else (Feb 2026 change);
 - Liked Songs: when the first page (total count, newest addition) changes;
-- albums: once, for albums that were played as a context.
+- albums: once, for albums that were played as a context;
+- other people's playlists that were played as a context ("observed"): metadata only
+  (name, owner, item count), refreshed daily. Spotify won't list their items, so their
+  songs are known only from plays made in them.
 
 Errors never escape the loop. A failing playlist is skipped; rate limits, login
 problems and outages end the run and set `state`.
@@ -47,6 +50,8 @@ LOGIN_WAIT_INTERVAL = 3600.0  # login wakes the loop anyway
 PAGE_DELAY = 0.2  # pause between page requests, to go easy on the quota
 MAX_PAGES = 400  # 20,000 items per context
 ALBUMS_PER_RUN = 25
+OBSERVED_PER_RUN = 25
+OBSERVED_REFRESH = timedelta(days=1)
 
 LIKED_SONGS_NAME = "Liked Songs"
 
@@ -146,6 +151,7 @@ class LibrarySync:
         result["playlists_synced"], result["playlists_removed"] = synced, removed
         result["liked_songs_synced"] = int(await self._sync_liked_songs(user_id))
         result["albums_synced"] = await self._sync_played_albums()
+        result["observed_playlists_synced"] = await self._sync_played_playlists(user_id)
         return result
 
     async def _sync_playlists(self, user_id: str) -> tuple[int, int]:
@@ -225,6 +231,60 @@ class LibrarySync:
             synced_at=self.now(),
         )
         return True
+
+    async def _sync_played_playlists(self, user_id: str) -> int:
+        """Playlists played as a context but not synced from the library: usually other
+        people's, stored as metadata only. One of the user's own (or collaborative) that
+        isn't followed, and so missing from /me/playlists, gets its full track list."""
+        synced = 0
+        candidates = library.observed_playlist_candidates(
+            self.conn, stale_before=self.now() - OBSERVED_REFRESH, limit=OBSERVED_PER_RUN
+        )
+        for uri in candidates:
+            playlist_id = uri.removeprefix("spotify:playlist:")
+            try:
+                meta = await self.client.playlist(playlist_id)
+            except SpotifyAPIError as e:
+                # 404 for Spotify's own editorial/algorithmic playlists, 403 for private ones.
+                log.info("No metadata for played playlist %s: %s", uri, e)
+                meta = {}
+            owner = meta.get("owner") if isinstance(meta.get("owner"), dict) else {}
+            name = meta.get("name") or "Unavailable playlist"
+            owner_name = owner.get("display_name") or owner.get("id") or None
+            snapshot = meta.get("snapshot_id") or None
+            # Item count: `items` since Feb 2026, `tracks` before.
+            counts = (
+                meta.get("items") if isinstance(meta.get("items"), dict) else meta.get("tracks")
+            )
+            total = counts.get("total") if isinstance(counts, dict) else None
+            total = total if isinstance(total, int) else None
+
+            tracks = None
+            if meta and (owner.get("id") == user_id or meta.get("collaborative")):
+                try:
+                    pages = await self._pages(
+                        lambda offset, pid=playlist_id: self.client.playlist_items(
+                            pid, offset=offset
+                        )
+                    )
+                    tracks = [t for page in pages for t in _playlist_tracks(page)]
+                except SpotifyAPIError as e:
+                    log.info("Items of played playlist %s unavailable: %s", uri, e)
+            library.save_context(
+                self.conn,
+                uri=uri,
+                type="playlist",
+                name=name,
+                snapshot_id=snapshot,
+                tracks=tracks or [],
+                synced_at=self.now(),
+                complete=tracks is not None,
+                # With a track list, its length is the count (save_context fills it in).
+                track_total=total if tracks is None else None,
+                owner_name=owner_name,
+            )
+            synced += 1
+        return synced
 
     async def _sync_played_albums(self) -> int:
         synced = 0

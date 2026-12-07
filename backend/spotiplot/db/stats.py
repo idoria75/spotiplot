@@ -156,27 +156,72 @@ def timeline(
     return out
 
 
+def _weekday_hour(col: str) -> str:
+    return f"""
+        (CAST(strftime('%w', local_ts({col}, :tz)) AS INTEGER) + 6) % 7 AS weekday,
+        CAST(strftime('%H', local_ts({col}, :tz)) AS INTEGER) AS hour
+    """
+
+
 def heatmap(conn: sqlite3.Connection, r: Range) -> list[dict[str, Any]]:
-    """168 cells, weekday 0 = Monday ... 6 = Sunday, hour 0-23 in local time."""
-    rows = conn.execute(
+    """168 cells, weekday 0 = Monday ... 6 = Sunday, hour 0-23 in local time.
+
+    listening_ms = music_ms (songs, plays and skips) + podcast_ms (episode segments),
+    each counted in the hour it started.
+    """
+    music = conn.execute(
         f"""
-        SELECT (CAST(strftime('%w', local_ts(p.started_at, :tz)) AS INTEGER) + 6) % 7 AS weekday,
-               CAST(strftime('%H', local_ts(p.started_at, :tz)) AS INTEGER) AS hour,
+        SELECT {_weekday_hour("p.started_at")},
                COUNT(*) FILTER (WHERE p.outcome = 'play') AS plays,
                COUNT(*) FILTER (WHERE p.outcome = 'skip') AS skips,
-               COALESCE(SUM({LISTENED}), 0) AS listening_ms
+               COALESCE(SUM({LISTENED}), 0) AS music_ms
         FROM plays p JOIN tracks t ON t.uri = p.track_uri
         WHERE {IN_RANGE}
         GROUP BY weekday, hour
         """,
         r.params,
     )
-    found = {(row["weekday"], row["hour"]): dict(row) for row in rows}
-    return [
-        found.get((d, h)) or {"weekday": d, "hour": h, "plays": 0, "skips": 0, "listening_ms": 0}
+    podcasts = conn.execute(
+        f"""
+        SELECT {_weekday_hour("p.started_at")}, SUM(p.listened_ms) AS podcast_ms
+        FROM episode_listens p
+        WHERE {IN_RANGE}
+        GROUP BY weekday, hour
+        """,
+        r.params,
+    )
+    cells = {
+        (d, h): {"weekday": d, "hour": h, "plays": 0, "skips": 0, "music_ms": 0, "podcast_ms": 0}
         for d in range(7)
         for h in range(24)
-    ]
+    }
+    for row in [*music, *podcasts]:
+        cells[(row["weekday"], row["hour"])].update(dict(row))
+    out = list(cells.values())
+    for c in out:
+        c["listening_ms"] = c["music_ms"] + c["podcast_ms"]
+    return out
+
+
+def podcasts(conn: sqlite3.Connection, r: Range, *, limit: int) -> list[dict[str, Any]]:
+    """Shows by time listened, with how many of their episodes were heard."""
+    rows = conn.execute(
+        f"""
+        SELECT s.uri, s.name, s.publisher,
+               SUM(p.listened_ms) AS listening_ms,
+               COUNT(DISTINCT p.episode_uri) AS episodes,
+               MAX(p.ended_at) AS last_listened_at
+        FROM episode_listens p
+        JOIN episodes e ON e.uri = p.episode_uri
+        JOIN shows s ON s.uri = e.show_uri
+        WHERE {IN_RANGE}
+        GROUP BY s.uri
+        ORDER BY listening_ms DESC, s.name COLLATE NOCASE
+        LIMIT :limit
+        """,
+        {**r.params, "limit": limit},
+    )
+    return [dict(row) for row in rows]
 
 
 def skips(
@@ -189,7 +234,8 @@ def skips(
 ) -> list[dict[str, Any]]:
     """Most skipped tracks, optionally only those in one synced context."""
     in_context = (
-        "AND t.uri IN (SELECT track_uri FROM context_tracks WHERE context_uri = :context)"
+        "AND t.uri IN (SELECT track_uri FROM context_tracks WHERE context_uri = :context"
+        " UNION SELECT track_uri FROM plays WHERE context_uri = :context)"
         if context_uri
         else ""
     )
@@ -233,46 +279,93 @@ _TRACK_COUNTS = """
 """
 
 
+# Songs of each context: the stored track list, or for observed contexts (other people's
+# playlists, complete = 0) the songs played or skipped in them.
+_MEMBERS = """
+    members AS (
+        SELECT DISTINCT context_uri, track_uri FROM context_tracks
+        UNION
+        SELECT p.context_uri, p.track_uri
+        FROM plays p JOIN contexts c ON c.uri = p.context_uri AND c.complete = 0
+    )
+"""
+
+
+def _coverage_numbers(complete: bool, known: int, played: int, track_total: int | None) -> dict:
+    """For an observed context the size is Spotify's item count (if it gave one), not the
+    number of known songs; never_played and coverage are then estimates."""
+    tracks = known if complete else track_total
+    if tracks is None:
+        return {"tracks": None, "never_played": None, "coverage": None}
+    return {
+        "tracks": tracks,
+        "never_played": max(0, tracks - played),
+        "coverage": round(min(1.0, played / tracks), 4) if tracks else None,
+    }
+
+
+# Listening done from each context itself (not plays of its songs elsewhere).
+_CONTEXT_PLAYS = """
+    listened AS (
+        SELECT context_uri,
+               COUNT(*) AS context_plays,
+               MAX(started_at) AS last_listened_at
+        FROM plays WHERE outcome = 'play' AND context_uri IS NOT NULL
+        GROUP BY context_uri
+    )
+"""
+
+
 def contexts(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """`plays` sums the all-time plays of the context's songs, wherever they were played;
+    `context_plays` and `last_listened_at` count only plays made from the context."""
     rows = conn.execute(
         f"""
-        WITH {_TRACK_COUNTS},
-        members AS (SELECT DISTINCT context_uri, track_uri FROM context_tracks)
-        SELECT c.uri, c.type, c.name, c.synced_at,
-               COUNT(m.track_uri) AS tracks,
+        WITH {_TRACK_COUNTS}, {_MEMBERS}, {_CONTEXT_PLAYS}
+        SELECT c.uri, c.type, c.name, c.synced_at, c.complete, c.owner_name, c.track_total,
+               COUNT(m.track_uri) AS known_tracks,
                COUNT(m.track_uri) FILTER (WHERE COALESCE(n.plays, 0) > 0) AS played,
-               COALESCE(SUM(n.plays), 0) AS plays
+               COALESCE(SUM(n.plays), 0) AS plays,
+               COALESCE(l.context_plays, 0) AS context_plays,
+               l.last_listened_at
         FROM contexts c
         LEFT JOIN members m ON m.context_uri = c.uri
         LEFT JOIN counts n ON n.track_uri = m.track_uri
+        LEFT JOIN listened l ON l.context_uri = c.uri
         GROUP BY c.uri
-        ORDER BY c.type = 'album', c.name COLLATE NOCASE
+        ORDER BY c.type = 'album', c.complete DESC, c.name COLLATE NOCASE
         """
     )
     out = []
     for row in rows:
         item = dict(row)
-        item["never_played"] = item["tracks"] - item["played"]
-        item["coverage"] = round(item["played"] / item["tracks"], 4) if item["tracks"] else None
+        item["complete"] = bool(item["complete"])
+        item.update(
+            _coverage_numbers(
+                item["complete"], item["known_tracks"], item["played"], item["track_total"]
+            )
+        )
         out.append(item)
     return out
 
 
 def coverage(conn: sqlite3.Connection, uri: str, *, limit: int) -> dict[str, Any] | None:
     ctx = conn.execute(
-        "SELECT uri, type, name, synced_at FROM contexts WHERE uri = ?", (uri,)
+        "SELECT uri, type, name, synced_at, complete, owner_name, track_total"
+        " FROM contexts WHERE uri = ?",
+        (uri,),
     ).fetchone()
     if ctx is None:
         return None
     member_counts = f"""
-        WITH {_TRACK_COUNTS},
-        members AS (SELECT DISTINCT track_uri FROM context_tracks WHERE context_uri = :uri)
+        WITH {_TRACK_COUNTS}, {_MEMBERS}
         SELECT t.uri, t.title AS name, t.artists, t.album, t.duration_ms,
                COALESCE(n.plays, 0) AS plays, COALESCE(n.skips, 0) AS skips,
                n.last_played_at
         FROM members m
         JOIN tracks t ON t.uri = m.track_uri
         LEFT JOIN counts n ON n.track_uri = m.track_uri
+        WHERE m.context_uri = :uri
     """
     distribution = [
         dict(row)
@@ -282,27 +375,41 @@ def coverage(conn: sqlite3.Connection, uri: str, *, limit: int) -> dict[str, Any
             {"uri": uri},
         )
     ]
-    least = []
-    for row in conn.execute(
+    least = _track_rows(
+        conn,
         member_counts
         + " ORDER BY plays, n.last_played_at IS NOT NULL, n.last_played_at, skips DESC, name"
         + " LIMIT :limit",
         {"uri": uri, "limit": limit},
-    ):
-        item = dict(row)
-        item["artists"] = _artists(item["artists"])
-        least.append(item)
-    total = sum(d["tracks"] for d in distribution)
-    never = next((d["tracks"] for d in distribution if d["plays"] == 0), 0)
+    )
+    # Every song, most played first; the page re-sorts it as asked.
+    songs = _track_rows(
+        conn,
+        member_counts + " ORDER BY plays DESC, name COLLATE NOCASE",
+        {"uri": uri},
+    )
+    known = sum(d["tracks"] for d in distribution)
+    played = known - next((d["tracks"] for d in distribution if d["plays"] == 0), 0)
+    complete = bool(ctx["complete"])
     return {
         **dict(ctx),
-        "tracks": total,
-        "played": total - never,
-        "never_played": never,
-        "coverage": round((total - never) / total, 4) if total else None,
+        "complete": complete,
+        "known_tracks": known,
+        "played": played,
+        **_coverage_numbers(complete, known, played, ctx["track_total"]),
         "distribution": distribution,
         "least_played": least,
+        "songs": songs,
     }
+
+
+def _track_rows(conn: sqlite3.Connection, sql: str, params: dict) -> list[dict[str, Any]]:
+    out = []
+    for row in conn.execute(sql, params):
+        item = dict(row)
+        item["artists"] = _artists(item["artists"])
+        out.append(item)
+    return out
 
 
 def _artists(raw: str | None) -> list[dict[str, Any]]:

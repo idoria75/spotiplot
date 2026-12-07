@@ -1,42 +1,57 @@
-/* Tokens: chart chrome and series colors follow the validated reference palette
-   (mirrored for charts in components/Chart.tsx). Dark mode is its own set of steps. */
+/* Tokens, from the logo (spotiplot.jpeg): brand green on charcoal, with the equalizer's
+   yellow and red as decoration only. Series colors are validated for color-vision
+   deficiency on these surfaces and mirrored for charts in components/Chart.tsx. */
 :root {
   color-scheme: light;
-  --page: #f9f9f9;
+  --page: #f4f5f2;
   --surface: #ffffff;
-  --text: #191919;
+  --header: #ffffff;
+  --text: #1c1c1c;
   --text-muted: #666666;
   --grid: #e7e7e7;
   --axis: #c2c2c2;
   --border: rgba(11, 11, 11, 0.1);
-  --wash: rgba(11, 11, 11, 0.04);
-  --series-1: #257de0;
-  --series-1-track: #cce3fd;
-  --link: #1b64be;
+  --wash: rgba(11, 11, 11, 0.045);
+  --accent: #37751f; /* logo green; 5.6:1 on white */
+  --on-accent: #ffffff;
+  --series-1: #37751f;
+  --series-1-track: #d3e8c6;
+  --link: #2c6e17;
+  --wordmark: #37751f;
+  --vu-green: #37751f;
+  --vu-yellow: #eac628;
+  --vu-red: #d00003;
+  --vu-off: #e3e6df;
   --good: #006c10;
   --good-mark: #0aac23;
   --warning: #fbb315;
   --critical: #dc3c3d;
   --radius: 12px;
   --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-brand: "Lobster", var(--font);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --page: #0b0b0b;
-    --surface: #191919;
-    --text: #efefef;
-    --text-muted: #9c9c9c;
-    --grid: #303030;
-    --axis: #474747;
-    --border: rgba(255, 255, 255, 0.1);
+    --page: #212121; /* logo background */
+    --surface: #2a2a2a;
+    --header: #212121;
+    --text: #e8e8e8;
+    --text-muted: #a0a0a0;
+    --grid: #3a3a3a;
+    --axis: #555555;
+    --border: rgba(255, 255, 255, 0.08);
     --wash: rgba(255, 255, 255, 0.06);
-    --series-1: #338ced;
-    --series-1-track: #1e3350;
-    --link: #6aabf1;
+    --accent: #4a9a2a; /* logo green lifted to clear 3:1 on charcoal */
+    --on-accent: #0b0b0b;
+    --series-1: #4a9a2a;
+    --series-1-track: #33402c;
+    --link: #7cc35a;
+    --wordmark: #4a9a2a;
+    --vu-green: #4a9a2a;
+    --vu-off: #363636;
     --good: #53c556;
-    --good-mark: #0aac23;
   }
 }
 
@@ -93,26 +108,29 @@ code {
   display: flex;
   align-items: center;
   gap: 24px;
-  padding: 10px 20px;
-  background: var(--surface);
+  padding: 8px 20px;
+  background: var(--header);
   border-bottom: 1px solid var(--border);
 }
 
+/* Wordmark: the logo's script face (Lobster, bundled) and equalizer, used nowhere else. */
 .brand {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 650;
-  color: var(--text);
+  align-items: flex-end;
+  gap: 10px;
+  color: var(--wordmark);
+  font-family: var(--font-brand);
+  font-size: 30px;
+  line-height: 1;
+  padding-bottom: 2px;
 }
 .brand:hover {
   text-decoration: none;
 }
 .brand-mark {
-  width: 14px;
-  height: 14px;
-  border-radius: 4px;
-  background: var(--series-1);
+  height: 22px;
+  width: auto;
+  margin-bottom: 3px;
 }
 
 .nav {
@@ -132,7 +150,7 @@ code {
   text-decoration: none;
 }
 .nav a[aria-current="page"] {
-  color: var(--text);
+  color: var(--accent);
   background: var(--wash);
   font-weight: 600;
 }
@@ -209,6 +227,12 @@ code {
 .card-head p {
   margin: 2px 0 0;
 }
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 
 .tiles {
   display: grid;
@@ -230,8 +254,13 @@ code {
   font-weight: 600;
   line-height: 1.25;
 }
-.tile.hero {
-  grid-column: 1 / -1;
+/* A full-width hero tile above a row of tiles. The hero stays outside the grid: a
+   tile spanning 1 / -1 would keep every auto-fit column alive, so a row with fewer
+   tiles than columns would leave an empty gap instead of stretching. */
+.tile-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 .tile.hero .tile-value {
   font-size: 48px;
@@ -290,7 +319,7 @@ code {
 }
 .segmented button.on {
   background: var(--surface);
-  color: var(--text);
+  color: var(--accent);
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
 }
@@ -315,8 +344,8 @@ input[type="date"] {
   border: 0;
   border-radius: 999px;
   padding: 8px 16px;
-  background: var(--series-1);
-  color: #fff;
+  background: var(--accent);
+  color: var(--on-accent);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -340,7 +369,7 @@ input[type="date"] {
 }
 
 :focus-visible {
-  outline: 2px solid var(--series-1);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -378,46 +407,47 @@ input[type="date"] {
   text-align: right;
 }
 
-/* Meter: the track is a lighter step of the fill's ramp; the tick marks 50%. */
-.meter {
-  position: relative;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--series-1-track);
-  overflow: hidden;
+/* VU meter, as in the logo: lit segments run green -> yellow -> red; unlit ones stay dim.
+   The 50% play threshold is a wider gap in the middle. Decorative colors; the % label carries
+   the value. */
+.vu {
+  display: flex;
+  gap: 2px;
+  height: 10px;
 }
-.meter-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--series-1);
+.vu-seg {
+  flex: 1;
+  border-radius: 1px;
+  background: var(--vu-off);
 }
-.meter-mark {
-  position: absolute;
-  left: 50%;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: var(--surface);
+.vu-seg.threshold {
+  margin-left: 3px;
+}
+.vu-seg.on.g {
+  background: var(--vu-green);
+}
+.vu-seg.on.y {
+  background: var(--vu-yellow);
+}
+.vu-seg.on.r {
+  background: var(--vu-red);
 }
 
 /* -- ranked lists ----------------------------------------------------------- */
 
 .ranked,
-.context-list,
 .plain-list {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.ranked li,
-.context-row {
+.ranked li {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 8px 0;
 }
-.ranked li + li,
-.context-list li + li {
+.ranked li + li {
   border-top: 1px solid var(--grid);
 }
 .rank {
@@ -425,8 +455,7 @@ input[type="date"] {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.ranked-main,
-.context-main {
+.ranked-main {
   flex: 1;
   min-width: 0;
 }
@@ -445,20 +474,98 @@ input[type="date"] {
   margin-top: 4px;
   height: 6px;
 }
+/* Segmented like the logo's equalizer: 8px blocks with 2px gaps. */
 .bar {
   height: 100%;
-  min-width: 2px;
-  border-radius: 0 4px 4px 0;
-  background: var(--series-1);
+  min-width: 8px;
+  background: repeating-linear-gradient(90deg, var(--series-1) 0 8px, transparent 8px 10px);
 }
 
-.context-row {
+/* -- playlists table --------------------------------------------------------- */
+
+.centered-tabs {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
+/* Fixed layout: every column keeps its width, so long text wraps inside its own cell. */
+.context-table {
+  table-layout: fixed;
+  /* Separate borders: collapsed ones don't stay with sticky cells when scrolling. */
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.context-table .col-heard,
+.context-table .col-plays {
+  width: 76px;
+}
+.context-table .col-last {
+  width: 128px;
+}
+.context-table td {
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+/* The header row and the now-playing row (.playing-row) stay put below the top bar while scrolling. */
+.context-table thead {
+  position: sticky;
+  top: var(--topbar-h, 0px);
+  z-index: 5;
+}
+.context-table thead th,
+.context-table thead td {
+  background: var(--surface);
+}
+/* A shadow under the frozen area, so rows scrolling beneath it read as passing under. */
+.context-table thead tr:last-child > * {
+  box-shadow: 0 8px 8px -8px rgba(0, 0, 0, 0.45);
+}
+.context-table tbody tr:hover td {
+  background: var(--wash);
+}
+.context-name {
+  display: block;
   color: inherit;
 }
-.context-row:hover {
-  text-decoration: none;
-  background: var(--wash);
-  border-radius: 8px;
+.context-table tr.playing-row td {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  border-bottom: 2px solid var(--accent);
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.context-table tr.playing-row td:first-child {
+  box-shadow:
+    inset 4px 0 0 var(--accent),
+    0 8px 8px -8px rgba(0, 0, 0, 0.45);
+  padding-left: 12px;
+}
+.context-table tr.playing-row .context-name {
+  font-size: 16px;
+}
+.now-playing-badge {
+  display: flex;
+  gap: 4px;
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+  min-width: 0;
+}
+.now-playing-badge .ellipsis {
+  font-weight: 400;
+}
+@media (max-width: 720px) {
+  .context-table .col-heard,
+  .context-table .col-plays {
+    width: 56px;
+  }
+  .context-table .col-last {
+    width: 88px;
+  }
+  .context-table th,
+  .context-table td {
+    padding: 8px 4px;
+  }
 }
 
 /* Thin segmented bar: heard (series) vs never heard (lighter step), 2px surface gap. */
@@ -505,6 +612,30 @@ th {
   color: var(--text-muted);
   font-size: 13px;
 }
+/* Sortable column headers: the whole label is the button. */
+.sort-header {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.sort-header:hover,
+.sort-header.on {
+  color: var(--text);
+}
+.sort-arrow {
+  font-size: 10px;
+  opacity: 0.5;
+}
+.sort-header.on .sort-arrow {
+  opacity: 1;
+}
 .num {
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -542,6 +673,21 @@ th {
   }
   table.responsive td:first-child {
     grid-column: 1 / -1;
+  }
+  /* Sortable tables keep their headers on phones, as a row of sort buttons. */
+  table.responsive.sortable thead {
+    display: block;
+  }
+  table.responsive.sortable thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    padding: 0 0 8px;
+  }
+  table.responsive.sortable th {
+    border: 0;
+    padding: 0;
+    text-align: left;
   }
   table.responsive td:not(:first-child)::before {
     content: attr(data-label);

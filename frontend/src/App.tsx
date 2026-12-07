@@ -4,6 +4,7 @@ import "./loginError";
 import { OverTimePage } from "./pages/OverTime";
 import { OverviewPage } from "./pages/Overview";
 import { PlaylistDetailPage, PlaylistsPage } from "./pages/Playlists";
+import { PodcastsPage } from "./pages/Podcasts";
 import { SkippedPage } from "./pages/Skipped";
 import { StatusPage } from "./pages/StatusPage";
 
@@ -11,6 +12,7 @@ const NAV = [
   { path: "/", label: "Overview", icon: "◎" },
   { path: "/time", label: "Over time", icon: "▤" },
   { path: "/playlists", label: "Playlists", icon: "☰" },
+  { path: "/podcasts", label: "Podcasts", icon: "🎙" },
   { path: "/skipped", label: "Skipped", icon: "⤼" },
   { path: "/status", label: "Status", icon: "⚙" },
 ];
@@ -24,6 +26,8 @@ function page(route: string) {
       return <OverTimePage />;
     case "/playlists":
       return <PlaylistsPage />;
+    case "/podcasts":
+      return <PodcastsPage />;
     case "/skipped":
       return <SkippedPage />;
     case "/status":
@@ -42,9 +46,9 @@ export function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <a className="brand" href="#/">
-          <span className="brand-mark" aria-hidden="true" />
-          spotiplot
+        <a className="brand" href="#/" aria-label="Spotiplot, overview">
+          Spotiplot
+          <img className="brand-mark" src="/vu.svg" alt="" />
         </a>
         <nav className="nav" aria-label="Pages">
           {NAV.map((n) => (

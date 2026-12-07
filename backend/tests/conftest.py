@@ -46,6 +46,34 @@ def player(
     }
 
 
+def episode(
+    uri: str,
+    progress_ms: int,
+    *,
+    playing: bool = True,
+    duration_ms: int = 3_600_000,
+    show: str = "spotify:show:s1",
+    show_name: str = "Some show",
+) -> dict[str, Any]:
+    """A minimal GET /me/player?additional_types=episode body for a podcast episode."""
+    return {
+        "device": {"id": "d1", "is_active": True, "name": "Test", "type": "Computer"},
+        "shuffle_state": False,
+        "repeat_state": "off",
+        "context": {"type": "show", "uri": show},
+        "progress_ms": progress_ms,
+        "is_playing": playing,
+        "item": {
+            "duration_ms": duration_ms,
+            "name": uri.rsplit(":", 1)[-1],
+            "type": "episode",
+            "uri": uri,
+            "show": {"name": show_name, "publisher": "Pub", "uri": show},
+        },
+        "currently_playing_type": "episode",
+    }
+
+
 class FakeClock:
     def __init__(self, start: datetime = T0):
         self.start = start

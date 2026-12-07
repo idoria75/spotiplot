@@ -15,7 +15,7 @@ export function OverviewPage() {
       <FilterBar />
       <NowPlaying />
       <ErrorNote error={overview.error} />
-      <div className={`tiles ${overview.loading ? "refreshing" : ""}`}>
+      <div className={`tile-group ${overview.loading ? "refreshing" : ""}`}>
         <div className="tile hero">
           <div className="tile-label">Listening time</div>
           <div className="tile-value">{o ? fmtDuration(o.listening_ms) : "–"}</div>
@@ -23,15 +23,17 @@ export function OverviewPage() {
             {o?.tracking_since ? `Tracking since ${fmtDate(o.tracking_since)}` : "No plays recorded yet"}
           </div>
         </div>
-        <StatTile label="Plays" value={o ? fmtCount(o.plays) : "–"} note="More than half heard" />
-        <StatTile
-          label="Skips"
-          value={o ? fmtCount(o.skips) : "–"}
-          note={o ? `${fmtPercent(o.skip_rate)} of tracks started` : undefined}
-        />
-        <StatTile label="Songs" value={o ? fmtCount(o.tracks) : "–"} note="Distinct tracks heard" />
-        <StatTile label="Artists" value={o ? fmtCount(o.artists) : "–"} />
-        <StatTile label="Albums" value={o ? fmtCount(o.albums) : "–"} />
+        <div className="tiles">
+          <StatTile label="Plays" value={o ? fmtCount(o.plays) : "–"} note="More than half heard" />
+          <StatTile
+            label="Skips"
+            value={o ? fmtCount(o.skips) : "–"}
+            note={o ? `${fmtPercent(o.skip_rate)} of tracks started` : undefined}
+          />
+          <StatTile label="Songs" value={o ? fmtCount(o.tracks) : "–"} note="Distinct tracks heard" />
+          <StatTile label="Artists" value={o ? fmtCount(o.artists) : "–"} />
+          <StatTile label="Albums" value={o ? fmtCount(o.albums) : "–"} />
+        </div>
       </div>
       <TopLists />
     </>
@@ -54,13 +56,26 @@ function NowPlaying() {
         <div className="small muted">{np.artists}</div>
       </div>
       <div className="np-share" title="Share heard so far; more than 50% counts as a play">
-        <div className="meter" aria-hidden="true">
-          <div className="meter-fill" style={{ width: `${share * 100}%` }} />
-          <div className="meter-mark" />
-        </div>
+        <VuMeter share={share} />
         <div className="small muted">{fmtPercent(share)} heard</div>
       </div>
     </section>
+  );
+}
+
+const VU_SEGMENTS = 20;
+
+/** Segmented meter in the logo's style. The gap before segment 11 marks 50% (a play). */
+function VuMeter({ share }: { share: number }) {
+  const lit = Math.round(share * VU_SEGMENTS);
+  return (
+    <div className="vu" aria-hidden="true">
+      {Array.from({ length: VU_SEGMENTS }, (_, i) => {
+        const tone = i < 12 ? "g" : i < 17 ? "y" : "r";
+        const cls = ["vu-seg", tone, i < lit ? "on" : "", i === VU_SEGMENTS / 2 ? "threshold" : ""];
+        return <span key={i} className={cls.join(" ")} />;
+      })}
+    </div>
   );
 }
 

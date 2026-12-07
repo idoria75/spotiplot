@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any
 
 from spotiplot.db.database import transaction
-from spotiplot.spotify.models import ShuffleState, TrackInfo
+from spotiplot.spotify.models import EpisodeInfo, ShuffleState, TrackInfo
 from spotiplot.timeutil import from_db, to_db
 
 
@@ -68,6 +68,42 @@ def record_play(
                 source,
                 session_id,
             ),
+        )
+        return int(cur.lastrowid)
+
+
+def record_episode_listen(
+    conn: sqlite3.Connection,
+    *,
+    episode: EpisodeInfo,
+    started_at: datetime,
+    ended_at: datetime,
+    listened_ms: int,
+) -> int:
+    seen = to_db(started_at)
+    with transaction(conn):
+        conn.execute(
+            """
+            INSERT INTO shows (uri, name, publisher, first_seen_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT (uri) DO UPDATE SET name = excluded.name, publisher = excluded.publisher
+            """,
+            (episode.show_uri, episode.show_name, episode.publisher, seen),
+        )
+        conn.execute(
+            """
+            INSERT INTO episodes (uri, show_uri, title, duration_ms, first_seen_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (uri) DO UPDATE SET
+                show_uri = excluded.show_uri,
+                title = excluded.title,
+                duration_ms = excluded.duration_ms
+            """,
+            (episode.uri, episode.show_uri, episode.title, episode.duration_ms, seen),
+        )
+        cur = conn.execute(
+            "INSERT INTO episode_listens (episode_uri, started_at, ended_at, listened_ms)"
+            " VALUES (?, ?, ?, ?)",
+            (episode.uri, seen, to_db(ended_at), listened_ms),
         )
         return int(cur.lastrowid)
 

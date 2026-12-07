@@ -42,6 +42,8 @@ def create_app(
         client = SpotifyClient(oauth, http)
         monitor = MonitorService(settings=settings, store=store, client=client, conn=conn)
         library = LibrarySync(settings=settings, store=store, client=client, conn=conn)
+        # A play in a playlist/album we haven't stored yet: fetch it now, not in 6 hours.
+        monitor.on_new_context = lambda _uri: library.wake()
         app.state.ctx = AppContext(
             settings=settings,
             conn=conn,

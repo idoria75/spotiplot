@@ -103,6 +103,10 @@ class SpotifyClient:
         params = {"limit": PAGE_SIZE, "offset": offset}
         return await self.request("GET", "/me/playlists", params=params) or {}
 
+    async def playlist(self, playlist_id: str) -> dict[str, Any]:
+        """Playlist metadata. Spotify's own editorial/algorithmic playlists return 404."""
+        return await self.request("GET", f"/playlists/{quote(playlist_id, safe='')}") or {}
+
     async def playlist_items(self, playlist_id: str, *, offset: int = 0) -> dict[str, Any]:
         """Only works for playlists the user owns or collaborates on (Feb 2026 change)."""
         params = {"limit": PAGE_SIZE, "offset": offset}

@@ -16,7 +16,8 @@ from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from spotiplot.config import Settings
-from spotiplot.db import repo
+from spotiplot.db import library, repo
+from spotiplot.monitor.episodes import EpisodeListen, EpisodeTracker
 from spotiplot.monitor.tracker import FinishedPlay, PlayTracker
 from spotiplot.spotify.client import SpotifyClient
 from spotiplot.spotify.errors import (
@@ -71,6 +72,11 @@ class MonitorService:
         self.now = now
         self.mono = mono
         self.tracker = PlayTracker()
+        self.episodes = EpisodeTracker()
+        # Called with a playlist/album URI the first time a play is saved in a context that
+        # has no stored entry yet (main.py wires it to the library sync).
+        self.on_new_context: Callable[[str], None] | None = None
+        self._signaled_contexts: set[str] = set()
 
         self.state: MonitorState = "starting"
         self.last_error: str | None = None
@@ -114,8 +120,11 @@ class MonitorService:
             data = await self.client.player()
             self._record_raw(data)
             snap = parse_player(data)
-            for play in self.tracker.observe(snap, self.now(), self.mono()):
+            now, mono = self.now(), self.mono()
+            for play in self.tracker.observe(snap, now, mono):
                 self._save(play)
+            for listen in self.episodes.observe(snap, now, mono):
+                self._save_listen(listen)
         except NeedsLogin as e:
             return self._fail("needs_login", str(e), LOGIN_WAIT_INTERVAL)
         except NotConfigured as e:
@@ -145,10 +154,13 @@ class MonitorService:
         return PLAYING_INTERVAL if snap.is_playing else PAUSED_INTERVAL
 
     def shutdown(self) -> None:
-        """Keep the current track if it already counts as a play."""
+        """Keep the current track if it already counts as a play, and the podcast time heard."""
         play = self.tracker.flush(self.now())
         if play is not None:
             self._save(play)
+        listen = self.episodes.flush(self.now())
+        if listen is not None:
+            self._save_listen(listen)
 
     # -- recently-played backfill -------------------------------------------
 
@@ -214,6 +226,7 @@ class MonitorService:
             context_type=play.context_type,
             shuffle_state=play.shuffle_state,
         )
+        self._signal_new_context(play.context_uri, play.context_type)
         log.info(
             "%s: %s - %s (%d/%d ms)",
             play.outcome.upper(),
@@ -222,6 +235,33 @@ class MonitorService:
             play.played_ms,
             play.track.duration_ms,
         )
+
+    def _save_listen(self, listen: EpisodeListen) -> None:
+        repo.record_episode_listen(
+            self.conn,
+            episode=listen.episode,
+            started_at=listen.started_at,
+            ended_at=listen.ended_at,
+            listened_ms=listen.listened_ms,
+        )
+        log.info(
+            "PODCAST: %s - %s (%d ms)",
+            listen.episode.show_name,
+            listen.episode.title,
+            listen.listened_ms,
+        )
+
+    def _signal_new_context(self, uri: str | None, type_: str | None) -> None:
+        if (
+            self.on_new_context is None
+            or not uri
+            or type_ not in ("playlist", "album")
+            or uri in self._signaled_contexts
+        ):
+            return
+        self._signaled_contexts.add(uri)
+        if not library.is_known_context(self.conn, uri):
+            self.on_new_context(uri)
 
     def _succeed(self, snap: PlayerSnapshot) -> None:
         if self._failing_since is not None:

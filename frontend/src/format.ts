@@ -11,12 +11,15 @@ export function fmtPercent(rate: number | null | undefined, digits = 0): string 
   return `${(rate * 100).toFixed(digits)}%`;
 }
 
-/** Listening time: "45 min", "12.5 h", "1,204 h". */
+/** Listening time, always in minutes (never hours or fractions): "45 s", "12 min 30 s",
+ * and from an hour on, whole minutes: "1,800 min". Not for track lengths (see fmtClock). */
 export function fmtDuration(ms: number): string {
-  const minutes = ms / 60_000;
-  if (minutes < 90) return `${Math.round(minutes)} min`;
-  const hours = minutes / 60;
-  return hours < 100 ? `${hours.toFixed(1)} h` : `${int.format(Math.round(hours))} h`;
+  const total = Math.round(ms / 1000);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  if (m === 0) return `${s} s`;
+  if (m >= 60) return `${int.format(Math.round(total / 60))} min`;
+  return s === 0 ? `${m} min` : `${m} min ${s} s`;
 }
 
 /** Track position: "3:07". */
@@ -60,7 +63,7 @@ export function artistNames(artists: { name: string }[] | undefined): string {
 
 /** spotify:track:abc -> https://open.spotify.com/track/abc (null for local files etc.). */
 export function spotifyUrl(uri: string | null | undefined): string | null {
-  const m = uri?.match(/^spotify:(track|album|artist|playlist):([A-Za-z0-9]+)$/);
+  const m = uri?.match(/^spotify:(track|album|artist|playlist|show|episode):([A-Za-z0-9]+)$/);
   if (m) return `https://open.spotify.com/${m[1]}/${m[2]}`;
   if (uri && /^spotify:user:[^:]+:collection$/.test(uri)) return "https://open.spotify.com/collection/tracks";
   return null;

@@ -97,6 +97,16 @@ async def heatmap(
     return {**f.echo(), "cells": stats.heatmap(ctx.conn, f.range)}
 
 
+@router.get("/podcasts")
+async def podcasts(
+    limit: int = Query(100, ge=1, le=500),
+    f: Filter = Depends(date_filter),
+    ctx: AppContext = Depends(get_ctx),
+) -> dict[str, Any]:
+    """Podcasts (shows, not episodes) by time listened."""
+    return {**f.echo(), "items": stats.podcasts(ctx.conn, f.range, limit=limit)}
+
+
 @router.get("/skips")
 async def skips(
     limit: int = Query(50, ge=1, le=500),

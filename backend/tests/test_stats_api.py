@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from spotiplot.config import Settings
 from spotiplot.db import connect, library, repo
 from spotiplot.main import create_app
-from spotiplot.spotify.models import Artist, TrackInfo
+from spotiplot.spotify.models import Artist, EpisodeInfo, TrackInfo
 
 MADRID = "Europe/Madrid"
 
@@ -163,6 +163,52 @@ def test_heatmap_follows_dst(api):
     assert sum(c["plays"] for c in cells) == 5 and sum(c["skips"] for c in cells) == 3
 
 
+def test_heatmap_counts_minutes_of_music_and_podcasts(api):
+    ep = EpisodeInfo("spotify:episode:e", "Ep", 3_600_000, "spotify:show:s", "Show", "Pub")
+    # Mon Mar 2, 09:10 UTC = 10:10 in Madrid
+    repo.record_episode_listen(
+        api.conn,
+        episode=ep,
+        started_at=at("2026-03-02T09:10:00"),
+        ended_at=at("2026-03-02T09:25:00"),
+        listened_ms=900_000,
+    )
+    cells = api.get("/api/stats/heatmap", params={"tz": MADRID}).json()["cells"]
+    by_key = {(c["weekday"], c["hour"]): c for c in cells}
+    assert by_key[(0, 10)]["podcast_ms"] == 900_000
+    assert by_key[(0, 10)]["listening_ms"] == 900_000 and by_key[(0, 10)]["plays"] == 0
+    # Sun Mar 1, 10:00 UTC: one play, 150 s heard.
+    assert by_key[(6, 11)]["music_ms"] == 150_000 == by_key[(6, 11)]["listening_ms"]
+
+
+def test_podcasts(api):
+    a = EpisodeInfo("spotify:episode:a", "A", 3_600_000, "spotify:show:s", "Show", "Pub")
+    b = EpisodeInfo("spotify:episode:b", "B", 3_600_000, "spotify:show:s", "Show", "Pub")
+    o = EpisodeInfo("spotify:episode:o", "O", 1_800_000, "spotify:show:o", "Other", "")
+    for ep, start, ms in (
+        (a, "2026-03-02T09:00:00", 900_000),
+        (a, "2026-03-02T09:15:00", 600_000),
+        (b, "2026-03-05T20:00:00", 300_000),
+        (o, "2026-03-03T08:00:00", 1_200_000),
+    ):
+        repo.record_episode_listen(
+            api.conn,
+            episode=ep,
+            started_at=at(start),
+            ended_at=at(start) + timedelta(milliseconds=ms),
+            listened_ms=ms,
+        )
+    items = api.get("/api/stats/podcasts").json()["items"]
+    assert [(i["name"], i["listening_ms"], i["episodes"]) for i in items] == [
+        ("Show", 1_800_000, 2),
+        ("Other", 1_200_000, 1),
+    ]
+    assert items[0]["last_listened_at"] == "2026-03-05T20:05:00.000Z"
+    # The date filter applies.
+    items = api.get("/api/stats/podcasts", params={"from": "2026-03-04"}).json()["items"]
+    assert [(i["name"], i["listening_ms"]) for i in items] == [("Show", 300_000)]
+
+
 def test_skips(api):
     items = api.get("/api/stats/skips").json()["items"]
     assert [(i["name"], i["skips"], i["plays"], i["skip_rate"]) for i in items] == [
@@ -191,6 +237,8 @@ def test_contexts_and_coverage(api):
     mix = items[0]
     assert (mix["tracks"], mix["played"], mix["never_played"], mix["plays"]) == (3, 2, 1, 4)
     assert mix["coverage"] == 0.6667
+    # No plays were made from the playlist itself.
+    assert (mix["context_plays"], mix["last_listened_at"]) == (0, None)
 
     cov = api.get("/api/contexts/spotify:playlist:p/coverage").json()
     assert cov["name"] == "Mix" and cov["never_played"] == 1
@@ -200,6 +248,11 @@ def test_contexts_and_coverage(api):
         {"plays": 3, "tracks": 1},
     ]
     assert [i["name"] for i in cov["least_played"]] == ["Song D", "Song B", "Song A"]
+    assert [(i["name"], i["plays"]) for i in cov["songs"]] == [
+        ("Song A", 3),
+        ("Song B", 1),
+        ("Song D", 0),
+    ]
 
     # Skips limited to one context.
     skipped = api.get("/api/stats/skips", params={"context": "spotify:playlist:p"}).json()
@@ -212,3 +265,72 @@ def test_sync_endpoint_and_status(api):
     assert api.post("/api/contexts/sync").status_code == 202
     s = api.get("/api/status").json()
     assert s["library"]["state"] in {"idle", "needs_login"}
+
+
+def test_observed_playlist_coverage_comes_from_plays(api):
+    conn = api.conn
+    uri = "spotify:playlist:friends"
+    for track, outcome in ((A, "play"), (C, "skip"), (A, "play")):
+        repo.record_play(
+            conn,
+            track=track,
+            started_at=at("2026-03-07T10:00:00"),
+            ended_at=None,
+            played_ms=150_000 if outcome == "play" else 5_000,
+            outcome=outcome,
+            context_uri=uri,
+            context_type="playlist",
+            shuffle_state="off",
+        )
+    library.save_context(
+        conn,
+        uri=uri,
+        type="playlist",
+        name="Friend's mix",
+        snapshot_id=None,
+        tracks=[],
+        synced_at=at("2026-03-08T00:00:00"),
+        complete=False,
+        track_total=40,
+        owner_name="A Friend",
+    )
+    item = next(i for i in api.get("/api/contexts").json()["items"] if i["uri"] == uri)
+    # Known songs: A (played) and C (skipped there, but played elsewhere): both count as heard.
+    assert item["complete"] is False and item["owner_name"] == "A Friend"
+    assert (item["known_tracks"], item["played"], item["tracks"], item["never_played"]) == (
+        2,
+        2,
+        40,
+        38,
+    )
+    assert item["coverage"] == 0.05
+    # Two plays (the skip doesn't count) were made from the playlist itself.
+    assert item["context_plays"] == 2
+    assert item["last_listened_at"].startswith("2026-03-07T10:00:00")
+
+    cov = api.get(f"/api/contexts/{uri}/coverage").json()
+    assert cov["complete"] is False and cov["tracks"] == 40
+    assert {i["name"] for i in cov["least_played"]} == {"Song A", "Song C"}
+
+    skipped = api.get("/api/stats/skips", params={"context": uri}).json()["items"]
+    # Only songs heard in that playlist: C (skipped there and once elsewhere), not B.
+    assert [(i["name"], i["skips"]) for i in skipped] == [("Song C", 2)]
+
+    # Unknown size (Spotify gave no metadata): no coverage figure.
+    library.save_context(
+        conn,
+        uri=uri,
+        type="playlist",
+        name="Unavailable playlist",
+        snapshot_id=None,
+        tracks=[],
+        synced_at=at("2026-03-09T00:00:00"),
+        complete=False,
+    )
+    cov = api.get(f"/api/contexts/{uri}/coverage").json()
+    assert (cov["tracks"], cov["never_played"], cov["coverage"], cov["known_tracks"]) == (
+        None,
+        None,
+        None,
+        2,
+    )

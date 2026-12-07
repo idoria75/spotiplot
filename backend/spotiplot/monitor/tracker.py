@@ -9,8 +9,11 @@ and emits a FinishedPlay when the track changes:
   (or a podcast episode) is observed;
 - seeking forward is not counted as heard (progress gain is capped by the
   wall-clock time that elapsed between polls);
-- a track restarting from near its end (repeat-one, or replaying it) counts
-  as a new play;
+- a jump back to the start of the same track (repeat-one, "previous" or
+  scrubbing back to 0:00) is a restart, from anywhere in the track: if more
+  than half was already heard that listen is recorded as a play and the
+  restart starts a new one (so one restart can make two plays); otherwise the
+  earlier listen is dropped, not recorded as a skip, and counting starts over;
 - ads and empty/unknown items are ignored.
 
 Pure logic: no I/O, time is passed in, so it is unit-testable with fixtures.
@@ -28,7 +31,8 @@ Outcome = Literal["play", "skip"]
 
 # Tolerance for timing jitter between our clock and Spotify's progress_ms.
 SLACK_MS = 1500
-# How close to the end/start a jump back must be to count as a restart.
+# How close to the start (beyond the time since the last poll) a jump back must
+# land to count as a restart rather than a rewind.
 RESTART_WINDOW_MS = 5000
 
 
@@ -84,7 +88,9 @@ class PlayTracker:
         if pending is not None and pending.track.uri == snap.track.uri:
             elapsed_ms = (mono - pending.last_mono) * 1000
             if self._is_restart(pending, snap.progress_ms, elapsed_ms):
-                finished.append(self._close(now, mono, snap.progress_ms))
+                done = self._close(now, mono, snap.progress_ms)
+                if done.outcome == "play":
+                    finished.append(done)
                 self._open(snap, now, mono, credit_ms=min(snap.progress_ms, elapsed_ms + SLACK_MS))
             else:
                 self._advance(pending, snap, mono, elapsed_ms)
@@ -118,11 +124,11 @@ class PlayTracker:
 
     @staticmethod
     def _is_restart(pending: PendingPlay, progress_ms: int, elapsed_ms: float) -> bool:
-        duration = pending.track.duration_ms
-        if duration <= 0 or progress_ms >= pending.last_progress_ms:
+        """A jump back from anywhere to (near) the start: progress went down, and the
+        new position is no further than could have been played since the restart."""
+        if progress_ms >= pending.last_progress_ms:
             return False
-        window = elapsed_ms + RESTART_WINDOW_MS
-        return pending.last_progress_ms >= duration - window and progress_ms <= window
+        return progress_ms <= elapsed_ms + RESTART_WINDOW_MS
 
     @staticmethod
     def _advance(

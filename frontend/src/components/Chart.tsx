@@ -9,7 +9,8 @@ echarts.use([BarChart, HeatmapChart, GridComponent, LegendComponent, TooltipComp
 
 export type EChartsOption = echarts.EChartsCoreOption;
 
-/** Chart colors per mode (validated palette; see the dataviz reference). Mirrors styles.css. */
+/** Chart colors per mode, from the logo and validated (light on #ffffff, dark on #2a2a2a):
+ * plays = brand green, skips = blue. Mirrors the CSS variables in styles.css. */
 export interface Tokens {
   dark: boolean;
   surface: string;
@@ -17,31 +18,30 @@ export interface Tokens {
   textMuted: string;
   grid: string;
   axis: string;
-  series: [string, string]; // slot 1 blue, slot 2 orange
-  ramp: string[]; // sequential blue, light -> dark (dark mode: reversed toward the surface)
+  series: [string, string]; // [plays: green, skips: blue]
+  ramp: string[]; // sequential green; the first step is "near zero" and recedes into the surface
 }
 
 const LIGHT: Tokens = {
   dark: false,
   surface: "#ffffff",
-  text: "#191919",
+  text: "#1c1c1c",
   textMuted: "#666666",
   grid: "#e7e7e7",
   axis: "#c2c2c2",
-  series: ["#257de0", "#f47230"],
-  ramp: ["#f3f7fc", "#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"],
+  series: ["#37751f", "#257de0"],
+  ramp: ["#f1f6ee", "#d3e8c6", "#aed79a", "#84c06a", "#5ea544", "#3f8a27", "#2c6e17", "#1d4f0e"],
 };
 
 const DARK: Tokens = {
   dark: true,
-  surface: "#191919",
-  text: "#efefef",
-  textMuted: "#9c9c9c",
-  grid: "#303030",
-  axis: "#474747",
-  series: ["#338ced", "#e76624"],
-  // In dark mode "near zero" recedes toward the dark surface, so the ramp runs dark -> light.
-  ramp: ["#222a35", "#0e3d7e", "#1757ac", "#2370cd", "#338ced", "#6aabf1", "#9dc8f7", "#cce3fd"],
+  surface: "#2a2a2a",
+  text: "#e8e8e8",
+  textMuted: "#a0a0a0",
+  grid: "#3a3a3a",
+  axis: "#555555",
+  series: ["#4a9a2a", "#338ced"],
+  ramp: ["#31352e", "#2d5a1d", "#367422", "#4a9a2a", "#6db84b", "#98d27a", "#c4e8ae"],
 };
 
 export function useTokens(): Tokens {
@@ -85,16 +85,22 @@ interface Props {
   /** Accessible name; the table view next to the chart carries the values. */
   label: string;
   dimmed?: boolean;
+  /** Called with the data index of a clicked bar/cell. */
+  onClick?: (dataIndex: number) => void;
 }
 
-export function Chart({ option, height, label, dimmed }: Props) {
+export function Chart({ option, height, label, dimmed, onClick }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
+  // The latest handler, so the click listener is bound once.
+  const clickRef = useRef(onClick);
+  clickRef.current = onClick;
 
   useEffect(() => {
     const el = ref.current!;
     const c = echarts.init(el, undefined, { renderer: "canvas" });
     chart.current = c;
+    c.on("click", (p) => clickRef.current?.((p as { dataIndex: number }).dataIndex));
     const ro = new ResizeObserver(() => c.resize());
     ro.observe(el);
     return () => {

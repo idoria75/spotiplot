@@ -55,7 +55,22 @@ export interface Timeline extends Echo {
 }
 
 export interface Heatmap extends Echo {
-  cells: (Counts & { weekday: number; hour: number })[];
+  /** listening_ms = music_ms + podcast_ms. */
+  cells: (Counts & { weekday: number; hour: number; music_ms: number; podcast_ms: number })[];
+}
+
+export interface Podcast {
+  uri: string;
+  name: string;
+  publisher: string;
+  listening_ms: number;
+  /** Distinct episodes heard in the period. */
+  episodes: number;
+  last_listened_at: string;
+}
+
+export interface Podcasts extends Echo {
+  items: Podcast[];
 }
 
 export interface SkippedTrack {
@@ -77,16 +92,29 @@ export interface Skips extends Echo {
 
 export type ContextType = "playlist" | "album" | "collection";
 
-export interface ContextSummary {
+/** complete = false: someone else's playlist. Spotify doesn't share its track list, so its
+ * known songs are the ones heard in it, and `tracks` is Spotify's item count (null if unknown). */
+interface ContextBase {
   uri: string;
   type: ContextType;
   name: string;
   synced_at: string;
-  tracks: number;
+  complete: boolean;
+  owner_name: string | null;
+  track_total: number | null;
+  known_tracks: number;
+  tracks: number | null;
   played: number;
-  never_played: number;
-  plays: number;
+  never_played: number | null;
   coverage: number | null;
+}
+
+export interface ContextSummary extends ContextBase {
+  /** All-time plays of its songs, wherever they were played. */
+  plays: number;
+  /** Plays made from this context itself. */
+  context_plays: number;
+  last_listened_at: string | null;
 }
 
 export interface CoverageTrack {
@@ -100,17 +128,11 @@ export interface CoverageTrack {
   last_played_at: string | null;
 }
 
-export interface Coverage {
-  uri: string;
-  type: ContextType;
-  name: string;
-  synced_at: string;
-  tracks: number;
-  played: number;
-  never_played: number;
-  coverage: number | null;
+export interface Coverage extends ContextBase {
   distribution: { plays: number; tracks: number }[];
   least_played: CoverageTrack[];
+  /** Every known song, most played first. */
+  songs: CoverageTrack[];
 }
 
 export interface Status {
@@ -139,6 +161,7 @@ export interface Status {
       played_ms: number;
       is_playing: boolean;
       context_uri: string | null;
+      kind: "track" | "episode";
     };
   };
   library: {

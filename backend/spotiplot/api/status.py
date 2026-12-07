@@ -48,6 +48,19 @@ async def status(ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
                 snap and snap.track and snap.track.uri == pending.track.uri and snap.is_playing
             ),
             "context_uri": pending.context_uri,
+            "kind": "track",
+        }
+    elif (last := m.last_snapshot) is not None and (ep := last.episode) is not None:
+        now_playing = {
+            "uri": ep.uri,
+            "title": ep.title,
+            "artists": ep.show_name,
+            "album": ep.show_name,
+            "duration_ms": ep.duration_ms,
+            "played_ms": last.progress_ms,
+            "is_playing": last.is_playing,
+            "context_uri": ep.show_uri,
+            "kind": "episode",
         }
 
     return {

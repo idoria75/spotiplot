@@ -199,3 +199,14 @@ async def test_raw_responses_recorded(tmp_path, env):
     await run(m, client, clock, [player(A, 0), None])
     lines = next(rec.iterdir()).read_text().splitlines()
     assert len(lines) == 2
+
+
+async def test_new_context_triggers_library_sync_once(env):
+    m, client, clock, conn = env
+    seen = []
+    m.on_new_context = seen.append
+    seq = [player(A, ms) for ms in range(0, 198_001, 3_000)]
+    seq += [player(B, ms) for ms in range(1_000, 30_000, 3_000)]
+    seq += [player(A, 500)]
+    await run(m, client, clock, seq)  # two plays in spotify:playlist:p1
+    assert seen == ["spotify:playlist:p1"]

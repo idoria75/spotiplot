@@ -48,6 +48,7 @@ class FakeClient:
         self.items: dict[str, list | Exception] = {}  # playlist id -> playlist item entries
         self.liked: list[dict] = []
         self.albums: dict[str, dict] = {}
+        self.meta: dict[str, dict] = {}  # playlist id -> GET /playlists/{id} body
         self.calls: list[tuple] = []
         self.me_result: dict | Exception = {"id": ME, "display_name": "Me"}
 
@@ -75,6 +76,13 @@ class FakeClient:
     async def saved_tracks(self, *, offset=0, limit=50):
         self.calls.append(("liked", offset))
         return self._slice(self.liked, offset)
+
+    async def playlist(self, pid):
+        self.calls.append(("playlist", pid))
+        meta = self.meta.get(pid)
+        if meta is None:
+            raise SpotifyAPIError(404, "Not found")
+        return meta
 
     async def album(self, aid):
         self.calls.append(("album", aid))
@@ -257,3 +265,64 @@ async def test_tick_states(env):
     sync.store.clear()
     await sync.tick()
     assert sync.state == "needs_login"
+
+
+def _play(conn, n, context_uri, started=T0):
+    repo.record_play(
+        conn,
+        track=parse_track(track(n)),
+        started_at=started,
+        ended_at=started,
+        played_ms=200_000,
+        outcome="play",
+        context_uri=context_uri,
+        context_type=context_uri.split(":")[1],
+        shuffle_state="off",
+    )
+
+
+def context_row(conn, uri):
+    return dict(conn.execute("SELECT * FROM contexts WHERE uri = ?", (uri,)).fetchone())
+
+
+async def test_played_playlists_of_others_are_stored_as_observed(env):
+    sync, client, conn = env
+    _play(conn, 1, "spotify:playlist:friends")
+    _play(conn, 2, "spotify:playlist:37i9dQZF1DX")  # Spotify editorial: metadata 404s
+    client.meta["friends"] = {
+        **playlist("friends", owner="friend", snapshot="x"),
+        "owner": {"id": "friend", "display_name": "A Friend"},
+        "items": {"total": 120},
+    }
+    result = await sync.sync()
+    assert result["observed_playlists_synced"] == 2
+    assert not [c for c in client.calls if c[0] == "items"]  # Spotify would refuse
+
+    friends = context_row(conn, "spotify:playlist:friends")
+    assert (friends["name"], friends["owner_name"], friends["track_total"]) == (
+        "List friends",
+        "A Friend",
+        120,
+    )
+    assert friends["complete"] == 0 and members(conn, "spotify:playlist:friends") == []
+    editorial = context_row(conn, "spotify:playlist:37i9dQZF1DX")
+    assert editorial["name"] == "Unavailable playlist" and editorial["track_total"] is None
+
+    # Not refetched until a day has passed, and never deleted by the library sync.
+    client.calls.clear()
+    assert (await sync.sync())["observed_playlists_synced"] == 0
+    assert not [c for c in client.calls if c[0] == "playlist"]
+    sync.now = lambda: T0 + timedelta(days=1, minutes=1)
+    assert (await sync.sync())["observed_playlists_synced"] == 2
+    assert "spotify:playlist:friends" in context_names(conn)
+
+
+async def test_played_own_playlist_not_followed_gets_full_track_list(env):
+    sync, client, conn = env
+    _play(conn, 1, "spotify:playlist:mine-unfollowed")
+    client.meta["mine-unfollowed"] = playlist("mine-unfollowed")
+    client.items["mine-unfollowed"] = [{"item": track(1)}, {"item": track(5)}]
+    await sync.sync()
+    row = context_row(conn, "spotify:playlist:mine-unfollowed")
+    assert row["complete"] == 1 and row["track_total"] == 2
+    assert members(conn, "spotify:playlist:mine-unfollowed") == ["1", "5"]

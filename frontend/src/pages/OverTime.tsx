@@ -37,7 +37,7 @@ function TimelineCard() {
       type: "bar",
       stack: "total",
       barMaxWidth: 24,
-      itemStyle: { color, borderRadius: top ? [4, 4, 0, 0] : 0 },
+      itemStyle: { color, borderRadius: top ? [4, 4, 0, 0] : 0, borderColor: t.surface, borderWidth: 1 },
       emphasis: { focus: "none", itemStyle: { opacity: 0.85 } },
       data: points.map((p) => p[key]),
     });
@@ -132,13 +132,17 @@ function hourLabel(h: number): string {
   return `${String(h).padStart(2, "0")}:00`;
 }
 
+/** Heatmap cells hold minutes listened (music and podcasts), not play counts, so an
+ * hour of podcasts weighs the same as an hour of songs. */
+const minutes = (c: { listening_ms: number }) => Math.round(c.listening_ms / 60_000);
+
 function HeatmapCard() {
   const { params } = useRange();
   const hm = useApi<Heatmap>("/api/stats/heatmap", params);
   const t = useTokens();
   const cells = hm.data?.cells ?? [];
-  const max = Math.max(1, ...cells.map((c) => c.plays));
-  const total = cells.reduce((s, c) => s + c.plays, 0);
+  const max = Math.max(1, ...cells.map(minutes));
+  const total = cells.reduce((s, c) => s + c.listening_ms, 0);
 
   const option = useMemo<EChartsOption>(() => {
     const d = axisDefaults(t);
@@ -153,9 +157,9 @@ function HeatmapCard() {
           if (!c) return "";
           return (
             `<div style="margin-bottom:4px;color:${t.textMuted}">${WEEKDAYS[row]} ${hourLabel(hour)}–${hourLabel((hour + 1) % 24)}</div>` +
-            `<b>${fmtCount(c.plays)}</b> <span style="color:${t.textMuted}">plays</span><br>` +
-            `<b>${fmtCount(c.skips)}</b> <span style="color:${t.textMuted}">skips</span><br>` +
-            `<span style="color:${t.textMuted}">${esc(fmtDuration(c.listening_ms))} listened</span>`
+            `<b>${esc(fmtDuration(c.listening_ms))}</b> <span style="color:${t.textMuted}">listened</span><br>` +
+            `<span style="color:${t.textMuted}">Music: ${esc(fmtDuration(c.music_ms))} · ${fmtCount(c.plays)} plays, ${fmtCount(c.skips)} skips</span><br>` +
+            `<span style="color:${t.textMuted}">Podcasts: ${esc(fmtDuration(c.podcast_ms))}</span>`
           );
         },
       },
@@ -183,15 +187,15 @@ function HeatmapCard() {
         itemHeight: 160,
         itemWidth: 10,
         calculable: false,
-        text: [fmtCount(max), "0 plays"],
+        text: [fmtDuration(max * 60_000), "0 min"],
         textStyle: { color: t.textMuted, fontFamily: FONT, fontSize: 11 },
         inRange: { color: t.ramp },
       },
       series: [
         {
           type: "heatmap",
-          // [hour, weekday, plays]
-          data: cells.map((c) => [c.hour, c.weekday, c.plays]),
+          // [hour, weekday, minutes]
+          data: cells.map((c) => [c.hour, c.weekday, minutes(c)]),
           itemStyle: { borderColor: t.surface, borderWidth: 2, borderRadius: 3 },
           emphasis: { itemStyle: { borderColor: t.text, borderWidth: 1 } },
         },
@@ -200,18 +204,18 @@ function HeatmapCard() {
   }, [cells, max, t]);
 
   return (
-    <Card title="When you listen" subtitle={`Plays by weekday and hour, in your time zone (${params.tz})`}>
+    <Card title="When you listen" subtitle={`Minutes listened (music and podcasts) by weekday and hour, in your time zone (${params.tz})`}>
       <ErrorNote error={hm.error} />
       {hm.data && total === 0 ? (
-        <Empty>No plays in this period.</Empty>
+        <Empty>Nothing listened to in this period.</Empty>
       ) : (
-        <Chart option={option} height={300} label="Heatmap of plays by weekday and hour" dimmed={hm.loading} />
+        <Chart option={option} height={300} label="Heatmap of minutes listened by weekday and hour" dimmed={hm.loading} />
       )}
       <TableView>
         <table>
           <thead>
             <tr>
-              <th>Hour</th>
+              <th>Hour (minutes)</th>
               {WEEKDAYS.map((w) => (
                 <th key={w} className="num">
                   {w}
@@ -225,7 +229,7 @@ function HeatmapCard() {
                 <td>{hourLabel(h)}</td>
                 {WEEKDAYS.map((w, wd) => (
                   <td key={w} className="num">
-                    {fmtCount(cells.find((c) => c.hour === h && c.weekday === wd)?.plays ?? 0)}
+                    {fmtCount(minutes(cells.find((c) => c.hour === h && c.weekday === wd) ?? { listening_ms: 0 }))}
                   </td>
                 ))}
               </tr>

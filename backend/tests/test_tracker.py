@@ -125,12 +125,47 @@ def test_repeat_one_records_each_loop():
     assert s.finished[1].started_at > s.finished[0].started_at
 
 
-def test_seeking_back_mid_track_is_not_a_restart():
+def test_restart_before_half_is_not_a_skip_and_starts_over():
     s = Sim()
     s.step(0, player(A, 0))
     s.play_through(A, 0, 60_000)
-    s.step(3, player(A, 1_000))
+    s.step(3, player(A, 1_000))  # back to the start at 30%
     assert s.finished == []
+    assert s.tracker.pending.played_ms <= 1_000  # the share heard starts over
+    s.play_through(A, 1_000, 198_000)
+    s.step(3, player(B, 1_000))
+    assert [f.outcome for f in s.finished] == ["play"]
+
+
+def test_restart_after_half_counts_a_play_and_can_make_a_second_one():
+    s = Sim()
+    s.step(0, player(A, 0))
+    s.play_through(A, 0, 120_000)
+    s.step(3, player(A, 1_000))  # back to the start at 60%
+    assert [f.outcome for f in s.finished] == ["play"]
+    assert s.tracker.pending.played_ms <= 1_000
+    s.play_through(A, 1_000, 198_000)
+    s.step(3, player(B, 1_000))
+    assert [f.outcome for f in s.finished] == ["play", "play"]
+
+
+def test_restart_after_half_then_leaving_the_replay_early_is_a_play_then_a_skip():
+    s = Sim()
+    s.step(0, player(A, 0))
+    s.play_through(A, 0, 120_000)
+    s.step(3, player(A, 1_000))
+    s.play_through(A, 1_000, 30_000)
+    s.step(3, player(B, 1_000))
+    assert [f.outcome for f in s.finished] == ["play", "skip"]
+
+
+def test_rewinding_mid_track_is_not_a_restart():
+    s = Sim()
+    s.step(0, player(A, 0))
+    s.play_through(A, 0, 120_000)
+    s.step(3, player(A, 60_000))  # back 60 s, not to the start
+    assert s.finished == []
+    assert s.tracker.pending.played_ms >= 117_000
 
 
 def test_ad_between_tracks_does_not_finish_anything():
