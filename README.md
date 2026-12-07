@@ -12,7 +12,7 @@ dashboard.
 
 - One container: a Python (FastAPI) service that polls Spotify every few seconds while you listen.
 - A song counts as a **play** when you heard more than 50% of it, and as a **skip** otherwise.
-  Pausing is neither. Seeking forward doesn't count as listening. Repeat-one loops each count.
+  Pausing is neither. Seeking forward doesn't count as listening. Restarting a song (repeat-one, "previous", scrubbing back to the start) is never a skip: if more than half was heard it counts as a play, and the replay can be a second one.
 - After downtime, it fills in missed plays from Spotify's recently-played list (up to 50,
   with no skip information).
 - If Spotify revokes or expires your login (refresh tokens last 6 months), the service keeps
@@ -25,16 +25,22 @@ dashboard.
 | **Overview** | Listening time, plays, skips, distinct songs/artists/albums, what's playing now, and the most played songs, artists and albums |
 | **Over time** | Plays and skips per day or week, and a weekday × hour heatmap in your time zone |
 | **Playlists** | For each of your playlists, Liked Songs and played albums: how many songs you have actually heard, the play-count spread, the least-played songs and the most skipped ones |
+| **Podcasts** | The shows you listen to, by time listened, with how many episodes you heard. Podcast time also counts in the Overview total and the heatmap |
 | **Skipped** | The songs you skip most, with skip rate and where in the song you usually skip. Each links to Spotify so you can remove it there (spotiplot never edits your playlists) |
 | **Status** | Spotify login (and renewal), recorder and library-sync state |
 
 One date filter (7 / 30 / 90 days, 12 months, all time, or custom) applies to every chart on the
 page. Every chart has a table view.
 
+The dashboard has a light and a dark theme and follows your system's setting (on most systems,
+the appearance or dark-mode switch in the OS settings; some browsers can override it per site).
+
 Playlist coverage needs the track lists of your playlists. spotiplot copies them in the
 background every 6 hours (or when you press *Sync library now*): playlists you own or collaborate
-on, Liked Songs, and albums you have played. Spotify no longer lets apps read other people's
-playlists, so those don't appear.
+on, Liked Songs, and albums you have played. Playlists you listen to that aren't yours appear too,
+as soon as you play something from them. Spotify doesn't let apps read the song list of other
+people's playlists, so for those spotiplot shows only the songs you have heard from them and, when
+Spotify reports the playlist's size, how much of it you have heard.
 
 ## Requirements
 
@@ -105,10 +111,11 @@ sqlite3 spotiplot.db "SELECT t.title, COUNT(*) FROM plays p JOIN tracks t ON t.u
 | `GET /api/stats/overview` | Totals for the period |
 | `GET /api/stats/top?by=track\|artist\|album&limit=` | Most played |
 | `GET /api/stats/timeline?bucket=day\|week` | Plays, skips and listening time per local day or week (weeks start Monday) |
-| `GET /api/stats/heatmap` | 7 × 24 cells, weekday 0 = Monday |
+| `GET /api/stats/heatmap` | 7 × 24 cells, weekday 0 = Monday; minutes of music and podcasts (`music_ms`, `podcast_ms`, `listening_ms`) plus play/skip counts |
+| `GET /api/stats/podcasts?limit=` | Podcasts (shows) by time listened, with episodes heard and when |
 | `GET /api/stats/skips?min_skips=&context=&limit=` | Most skipped songs, optionally only those in one playlist |
-| `GET /api/contexts` | Synced playlists/albums with how much of each you have heard |
-| `GET /api/contexts/{uri}/coverage?limit=` | Play-count distribution and least-played songs of one of them |
+| `GET /api/contexts` | Synced playlists/albums with how much of each you have heard, plays made from each and when you last listened to it |
+| `GET /api/contexts/{uri}/coverage?limit=` | Play-count distribution, least-played songs and every song (most played first) of one of them |
 | `POST /api/contexts/sync` | Sync the library now |
 
 All `/api/stats` endpoints take `from` and `to` (local dates, inclusive) and `tz` (an IANA time
