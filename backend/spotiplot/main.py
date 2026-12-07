@@ -94,6 +94,26 @@ def _configure_logging() -> None:
     )
     # httpx logs full request URLs at INFO; keep it quiet.
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    # The status page, the dashboard and the health check poll /api/status.
+    logging.getLogger("uvicorn.access").addFilter(_StatusPollFilter())
+
+
+class _StatusPollFilter(logging.Filter):
+    """Drop access-log lines for successful /api/status polls; errors still show."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        # uvicorn's access record args: (client, method, path, http_version, status)
+        args = record.args
+        if isinstance(args, tuple) and len(args) == 5:
+            _, method, path, _, status = args
+            if (
+                method == "GET"
+                and str(path).split("?", 1)[0] == "/api/status"
+                and isinstance(status, int)
+                and status < 400
+            ):
+                return False
+        return True
 
 
 _configure_logging()
