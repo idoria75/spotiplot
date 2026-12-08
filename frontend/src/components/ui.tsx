@@ -3,14 +3,15 @@ import { ApiError } from "../api";
 import { spotifyUrl } from "../format";
 import { PRESETS, presetRange, rangeDays, useRange } from "../range";
 
-export function Card({ title, subtitle, actions, children }: {
+export function Card({ title, subtitle, actions, className, children }: {
   title?: ReactNode;
   subtitle?: ReactNode;
   actions?: ReactNode;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <section className="card">
+    <section className={className ? `card ${className}` : "card"}>
       {(title || actions) && (
         <header className="card-head">
           <div>

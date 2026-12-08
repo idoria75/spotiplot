@@ -139,7 +139,7 @@ least-played songs. Each time you switch Spotify's shuffle on, the order is reco
 Spotify's regular shuffle switch is the control: on means fair shuffle is on, off means it is off.
 
 It's built in two steps. **Step 1** checks the algorithm without touching Spotify: a Shuffle page
-proposes the next 10 songs for any playlist. **Step 2** connects it to Spotify's queue.
+proposes the next 10 songs for the playlist playing now. **Step 2** connects it to Spotify's queue.
 
 This replaces the earlier Start/Stop session design (bias slider, explicit sessions). The bias slider and
 the skip penalty are postponed; tuning comes later.
@@ -157,7 +157,7 @@ the skip penalty are postponed; tuning comes later.
 | Others' playlists | **Use the songs already heard from them** (partial pool) |
 | Your own queued songs | **They play after at most one pending pick.** Spotify's queue is first in, first out, and spotiplot never sends a second pick while one is still waiting |
 | Tapping a song yourself | **The shuffle keeps going.** That song counts as used for this round and leaves the upcoming list. Only switching shuffle off and on again reshuffles |
-| Step 1 view | **A new Shuffle page where you choose any playlist, Liked Songs or album** |
+| Step 1 view | **A new Shuffle page for the playlist, Liked Songs or album playing now** (no picker; revised 2026-12-08) |
 
 ---
 
@@ -194,7 +194,8 @@ the skip penalty are postponed; tuning comes later.
 #### UI: `frontend/src/pages/Shuffle.tsx` (new) + nav entry in `App.tsx` + `api.ts` types
 
 ```
- Fair shuffle                                   [ DEM BEATS ▾ ]   [ ⟳ Reshuffle ]
+ Fair shuffle · DEM BEATS                                        [ ⟳ Reshuffle ]
+ The next 10 songs … from the playlist playing now …
  Pool 379 songs · 340 never played · least played: 0 plays
  ┌────┬──────────────────────────────┬──────────────────┬───────┬────────┐
  │ #  │ Song                         │ Artist           │ Plays │ Chance │
@@ -207,8 +208,9 @@ the skip penalty are postponed; tuning comes later.
  Plays in this pool:  0 ████████████ 340 · 1 ██ 30 · 2 ▌ 6 · 3+ ▏ 3
 ```
 
-- The context picker reuses `GET /api/contexts`, the same list the Playlists page uses, with observed
-  playlists marked "songs heard so far".
+- The context is whatever is playing now (from `/api/status`, polled every 15 s); there is no picker.
+  Nothing playing, a podcast, a song outside any playlist, or a context spotiplot doesn't know yet
+  each get a short explanation instead of the table.
 - Only the first row's chance is exact, because the later rows depend on what was picked before them.
   The column shows the first-pick chance per song for checking the bias.
 - The play-count spread reuses the `distribution` that `GET /api/contexts/{uri}/coverage` already returns.

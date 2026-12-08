@@ -1,56 +1,52 @@
-import { useState } from "react";
-import type { ContextSummary, Coverage, ShufflePreview, Status } from "../api";
+import { ApiError, type Coverage, type ShufflePreview, type Status } from "../api";
 import { Card, Empty, ErrorNote, SpotifyLink } from "../components/ui";
 import { artistNames, fmtCount, fmtPercent } from "../format";
 import { useApi } from "../hooks";
 
-/** Step 1 of fair shuffle: preview the next picks for any context. Nothing is sent to Spotify. */
+/** Step 1 of fair shuffle: preview the next picks for the playlist playing now. Nothing is
+ * sent to Spotify. */
 export function ShufflePage() {
-  const contexts = useApi<{ items: ContextSummary[] }>("/api/contexts");
-  const status = useApi<Status>("/api/status");
-  const [chosen, setChosen] = useState<string | null>(null);
-
-  const items = contexts.data?.items ?? [];
-  const playing = status.data?.monitor.now_playing?.context_uri ?? null;
-  // Default: what's playing now, if spotiplot knows it; else the first playlist.
-  const uri = chosen ?? (playing && items.some((c) => c.uri === playing) ? playing : (items[0]?.uri ?? null));
+  // Polled, so the preview follows you when you start another playlist.
+  const status = useApi<Status>("/api/status", {}, 15_000);
+  const nowPlaying = status.data?.monitor.now_playing ?? null;
+  const uri = nowPlaying?.kind === "track" ? nowPlaying.context_uri : null;
 
   const preview = useApi<ShufflePreview>(uri ? "/api/shuffle/preview" : null, { context: uri });
   const coverage = useApi<Coverage>(uri ? `/api/contexts/${encodeURIComponent(uri)}/coverage` : null, {
     limit: 1,
   });
-  const p = preview.data;
-
-  const picker = (
-    <>
-      <label>
-        <span className="sr-only">Playlist or album</span>
-        <select value={uri ?? ""} onChange={(e) => setChosen(e.target.value)} disabled={items.length === 0}>
-          {items.map((c) => (
-            <option key={c.uri} value={c.uri}>
-              {`${c.name}${c.type === "album" ? " (album)" : ""}${c.complete ? "" : " (songs heard so far)"}${
-                c.uri === playing ? " · playing now" : ""
-              }`}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button type="button" className="button" onClick={preview.reload} disabled={!uri || preview.loading}>
-        ⟳ Reshuffle
-      </button>
-    </>
-  );
+  // The preview of a previous playlist stays in `data` while the new one loads: don't show it.
+  const p = preview.data?.context.uri === uri ? preview.data : undefined;
+  const unknown = preview.error instanceof ApiError && preview.error.status === 404;
 
   return (
     <>
       <Card
-        title="Fair shuffle"
-        subtitle="The next 10 songs fair shuffle would play, favouring songs with fewer plays. Preview only: nothing is sent to Spotify yet."
-        actions={picker}
+        className="shuffle-card"
+        title={p ? `Fair shuffle · ${p.context.name}` : "Fair shuffle"}
+        subtitle="The next 10 songs fair shuffle would play from the playlist playing now, favouring songs with fewer plays. Preview only: nothing is sent to Spotify yet."
+        actions={
+          <button type="button" className="button" onClick={preview.reload} disabled={!uri || preview.loading}>
+            ⟳ Reshuffle
+          </button>
+        }
       >
-        <ErrorNote error={contexts.error ?? preview.error} />
-        {contexts.data && items.length === 0 && (
-          <Empty>No playlists yet. Sync your library on the Playlists page, or play something.</Empty>
+        <ErrorNote error={status.error ?? (unknown ? undefined : preview.error)} />
+        {status.data && !nowPlaying && (
+          <Empty>Nothing is playing. Start a playlist, Liked Songs or an album on Spotify.</Empty>
+        )}
+        {nowPlaying && !uri && (
+          <Empty>
+            {nowPlaying.kind === "episode"
+              ? "A podcast is playing. Fair shuffle works on playlists, Liked Songs and albums."
+              : "This song isn't playing from a playlist, Liked Songs or an album (e.g. from search or radio)."}
+          </Empty>
+        )}
+        {uri && unknown && (
+          <Empty>
+            Spotiplot doesn't know the songs of what's playing yet. It syncs your playlists every 6 hours (or use
+            Sync library now on the Playlists page); for someone else's playlist, songs appear as you hear them.
+          </Empty>
         )}
         {p && (
           <>
@@ -101,7 +97,9 @@ export function ShufflePage() {
           </>
         )}
       </Card>
-      {coverage.data && coverage.data.distribution.length > 0 && <Distribution data={coverage.data} />}
+      {p && coverage.data?.uri === uri && coverage.data.distribution.length > 0 && (
+        <Distribution data={coverage.data} />
+      )}
     </>
   );
 }
