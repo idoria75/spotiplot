@@ -25,6 +25,7 @@ dashboard.
 | **Overview** | Listening time, plays, skips, distinct songs/artists/albums, what's playing now, and the most played songs, artists and albums |
 | **Over time** | Plays and skips per day or week, and a weekday × hour heatmap in your time zone |
 | **Playlists** | For each of your playlists, Liked Songs and played albums: how many songs you have actually heard, the play-count spread, the least-played songs and the most skipped ones |
+| **Shuffle** | Fair shuffle preview: pick a playlist, Liked Songs or an album and see the 10 songs fair shuffle would play next, with their plays. Less-played songs are strongly favoured; *Reshuffle* draws a new order. Nothing is sent to Spotify yet |
 | **Podcasts** | The shows you listen to, by time listened, with how many episodes you heard. Podcast time also counts in the Overview total and the heatmap |
 | **Skipped** | The songs you skip most, with skip rate and where in the song you usually skip. Each links to Spotify so you can remove it there (spotiplot never edits your playlists) |
 | **Status** | Spotify login (and renewal), recorder and library-sync state |
@@ -114,6 +115,7 @@ sqlite3 spotiplot.db "SELECT t.title, COUNT(*) FROM plays p JOIN tracks t ON t.u
 | `GET /api/stats/heatmap` | 7 × 24 cells, weekday 0 = Monday; minutes of music and podcasts (`music_ms`, `podcast_ms`, `listening_ms`) plus play/skip counts |
 | `GET /api/stats/podcasts?limit=` | Podcasts (shows) by time listened, with episodes heard and when |
 | `GET /api/stats/skips?min_skips=&context=&limit=` | Most skipped songs, optionally only those in one playlist |
+| `GET /api/shuffle/preview?context=&seed=` | The next 10 fair-shuffle picks for a context, with plays and each song's chance of being first. Omit `seed` for a new order |
 | `GET /api/contexts` | Synced playlists/albums with how much of each you have heard, plays made from each and when you last listened to it |
 | `GET /api/contexts/{uri}/coverage?limit=` | Play-count distribution, least-played songs and every song (most played first) of one of them |
 | `POST /api/contexts/sync` | Sync the library now |

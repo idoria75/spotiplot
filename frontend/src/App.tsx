@@ -5,6 +5,7 @@ import { OverTimePage } from "./pages/OverTime";
 import { OverviewPage } from "./pages/Overview";
 import { PlaylistDetailPage, PlaylistsPage } from "./pages/Playlists";
 import { PodcastsPage } from "./pages/Podcasts";
+import { ShufflePage } from "./pages/Shuffle";
 import { SkippedPage } from "./pages/Skipped";
 import { StatusPage } from "./pages/StatusPage";
 
@@ -13,6 +14,7 @@ const NAV = [
   { path: "/time", label: "Over time", icon: "▤" },
   { path: "/playlists", label: "Playlists", icon: "☰" },
   { path: "/podcasts", label: "Podcasts", icon: "🎙" },
+  { path: "/shuffle", label: "Shuffle", icon: "⤨" },
   { path: "/skipped", label: "Skipped", icon: "⤼" },
   { path: "/status", label: "Status", icon: "⚙" },
 ];
@@ -28,6 +30,8 @@ function page(route: string) {
       return <PlaylistsPage />;
     case "/podcasts":
       return <PodcastsPage />;
+    case "/shuffle":
+      return <ShufflePage />;
     case "/skipped":
       return <SkippedPage />;
     case "/status":

@@ -135,6 +135,27 @@ export interface Coverage extends ContextBase {
   songs: CoverageTrack[];
 }
 
+/** GET /api/shuffle/preview: the next picks fair shuffle would make (step 1: preview only). */
+export interface ShufflePreview {
+  context: { uri: string; type: ContextType; name: string; complete: boolean };
+  /** Pass it back to see the same order again; omit it to reshuffle. */
+  seed: number;
+  pool_size: number;
+  never_played: number;
+  min_plays: number;
+  items: {
+    position: number;
+    uri: string;
+    name: string;
+    artists: ArtistRef[];
+    album: string;
+    /** All-time plays, from anywhere. */
+    plays: number;
+    /** Probability of this song being the very first pick. */
+    chance: number;
+  }[];
+}
+
 export interface Status {
   configured: boolean;
   redirect_uri: string | null;

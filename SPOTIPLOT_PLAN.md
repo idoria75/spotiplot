@@ -129,53 +129,172 @@ The backend serves the built frontend, so the reverse proxy points at a single p
 
 ---
 
-## Stage 3 — Fair shuffle (bias-free, least-played-first)
+## Stage 3 — Fair shuffle (least-played-first, driven by Spotify's shuffle switch)
 
-**Goal:** from the UI, start a session on the current context; spotiplot feeds the Spotify queue with songs weighted toward those played least, honoring your queue and your chosen starting song.
+### Context
 
-### 3.0 Spike first (1–2 evenings, before any design is locked)
+Spotify's shuffle feels like the same order every time, just starting from a different point, and it
+keeps favouring the same songs. Fair shuffle replaces it with picks that strongly favour your
+least-played songs. Each time you switch Spotify's shuffle on, the order is recomputed from scratch.
+Spotify's regular shuffle switch is the control: on means fair shuffle is on, off means it is off.
 
-The Web API can only **append** to the queue; it cannot remove or reorder items, and `GET /me/player/queue` does not label which entries you added manually. Verify on your own account:
+It's built in two steps. **Step 1** checks the algorithm without touching Spotify: a Shuffle page
+proposes the next 10 songs for any playlist. **Step 2** connects it to Spotify's queue.
 
-1. What `context` looks like for Liked Songs, albums, own playlists, others' playlists, artist pages, radio.
-2. Whether a track appended via `POST /me/player/queue` plays before the context's own next track, with Spotify shuffle on and off.
-3. What `GET /me/player/queue` returns when you add songs by hand in the app, and whether they can be told apart from spotiplot's picks and context tracks.
-4. Timing: how late a track can be appended and still play next without a gap.
+This replaces the earlier Start/Stop session design (bias slider, explicit sessions). The bias slider and
+the skip penalty are postponed; tuning comes later.
 
-Outcome: confirm or adjust the just-in-time design below. If (3) fails, the fallback is "user-queued songs play right after spotiplot's single pending pick".
+#### Decisions (owner, 2026-12-08)
 
-### 3.1 Engine
+| Topic | Decision |
+|---|---|
+| What is sent to Spotify | **Only the next pick**; the other 9 are a preview inside spotiplot and can be recomputed freely |
+| When it is sent | **As soon as the current song starts**, so an early skip still lands on a fair pick |
+| Which mode switches it on | **Regular shuffle only**. Smart Shuffle and shuffle off mean fair shuffle is off |
+| Count used for weighting and shown | **Global plays** (`outcome = 'play'`, from anywhere, all time). Skips are ignored for now |
+| Weighting | **Strong, based on the gap to the least-played song**: `weight = 1 / (1 + plays − min)²`. 1001 vs 1003 plays behaves like 1 vs 3 |
+| Repeats | **None until every song in the pool has come up**; then a new round starts |
+| Others' playlists | **Use the songs already heard from them** (partial pool) |
+| Your own queued songs | **They play after at most one pending pick.** Spotify's queue is first in, first out, and spotiplot never sends a second pick while one is still waiting |
+| Tapping a song yourself | **The shuffle keeps going.** That song counts as used for this round and leaves the upcoming list. Only switching shuffle off and on again reshuffles |
+| Step 1 view | **A new Shuffle page where you choose any playlist, Liked Songs or album** |
 
-- **Session start**: `POST /api/shuffle/start` reads the current playback. The currently playing song is the starting point (pick any song in Spotify, even your most played, then press Start). Context is resolved to a pool from `context_tracks`.
-- **Unsupported context** (not an album, Liked Songs, or an owned/collaborative playlist): refuse with a message saying why.
-- **Weighting** (bias slider `b` from 0 to 1, stored in `settings`, changeable mid-session):
-  - `weight = skip_factor / (1 + global_play_count) ^ (k · b)`
-  - `b = 0` → uniform random; `b = 1` → strict least-played with random tie-break.
-  - `skip_factor` shrinks with recent skips and recovers over time.
-  - No repeats within a session until the pool is exhausted.
-  - `k`, the skip penalty size and its recovery period are tunables; propose defaults, then tune on real listening.
-- **Queue feeding (just-in-time, one track ahead)**: near the end of the current track, if no spotiplot pick is pending and you have not queued something yourself, append one pick. Keeping only one pick pending is what lets your own queued songs go first.
-- **Accounting**: plays made in a session are stored with `source = fair_shuffle` and `session_id`; counts stay global per song as decided.
-- **Session end**: explicit Stop, context change, or playback idle for a configurable time.
-- Tables: `shuffle_sessions(id, context_uri, start_track_uri, bias, started_at, ended_at)`, `shuffle_picks(session_id, track_uri, enqueued_at, outcome)`.
+---
 
-### 3.2 UI
+### 3.1 Step 1: the algorithm and the preview page (nothing is sent to Spotify)
 
-- Shuffle page: current context, Start/Stop, bias slider, next pick preview, session history.
-- Pool view: play-count distribution of the context, "never played" count, most-skipped in this context.
+#### Engine: `backend/spotiplot/shuffle/engine.py` (new, pure, no I/O)
 
-### 3.3 Tests
+- `Candidate(uri, plays)` and `ShuffleRound(pool, rng)`:
+  - `weights(remaining)`: `min` is the fewest plays among the songs **still available in this round**,
+    and `w = 1 / (1 + plays − min) ** EXPONENT`, with `EXPONENT = 2` as a module constant (tunable later).
+  - `peek(n)` / `take()`: songs are drawn **one at a time**, each with probability `w / Σw` over the
+    songs not yet drawn this round, and only as far ahead as needed, so what's shown next is what
+    comes next. When a round runs out, a new one starts with every song (never repeating the last
+    song back to back).
+  - `mark_used(uri)`: removes a song from this round (used for the current song and for songs you tap yourself).
+  - `chances(candidates)`: `w / Σw`, the chance of being the first pick, shown on the page so the bias can be checked.
+- The RNG is `random.Random(seed)`. The seed is random for each shuffle, so every reshuffle gives a new
+  order, and tests pass a fixed seed to get repeatable results.
 
-- Property tests on the sampler: `b = 0` is uniform, `b = 1` never picks a track while a less-played one remains, skip penalty lowers pick probability.
-- Simulation: 1,000 picks over a synthetic playlist; assert play-count spread narrows as `b` rises.
-- Integration test of the feeder against recorded player/queue fixtures from the spike.
+#### Pool query: `backend/spotiplot/db/shuffle.py` (new)
 
-### Acceptance criteria
+- `pool(conn, context_uri) -> list[Candidate]` reuses the `_TRACK_COUNTS` and `_MEMBERS` CTEs from
+  `db/stats.py`, the same ones that drive `coverage()`. Those CTEs already return the full song list
+  for complete contexts and only the heard songs for observed playlists. Global counts, no date range.
+- The function returns an empty list when the context is unknown.
 
-- Starting on a song of an owned playlist continues with picks matching the slider.
-- A song you queue by hand plays before spotiplot's next pick (or per the documented fallback).
-- After a few weeks, the Playlist coverage view shows the "never played" count for that playlist falling toward zero.
-- Unsupported contexts produce a clear refusal, not a silent failure.
+#### API: `backend/spotiplot/api/shuffle.py` (new, registered in `main.py`)
+
+- `GET /api/shuffle/preview?context=<uri>&seed=<int?>` returns
+  `{context: {uri, name, type, complete}, seed, pool_size, never_played, min_plays, items: [{position, uri, name, artists, album, plays, chance}]}`.
+  Without a `seed` it picks a random one, and the Reshuffle button simply calls the endpoint again.
+- If the pool is empty, it returns 404 with a reason.
+
+#### UI: `frontend/src/pages/Shuffle.tsx` (new) + nav entry in `App.tsx` + `api.ts` types
+
+```
+ Fair shuffle                                   [ DEM BEATS ▾ ]   [ ⟳ Reshuffle ]
+ Pool 379 songs · 340 never played · least played: 0 plays
+ ┌────┬──────────────────────────────┬──────────────────┬───────┬────────┐
+ │ #  │ Song                         │ Artist           │ Plays │ Chance │
+ ├────┼──────────────────────────────┼──────────────────┼───────┼────────┤
+ │ 1  │ Calling (Lose My Mind)       │ Sebastian Ingr…  │   0   │ 0.29 % │
+ │ 2  │ …                            │ …                │   0   │        │
+ │ …  │                              │                  │       │        │
+ │ 10 │ Lioness                      │ Swedish House M… │   3   │        │
+ └────┴──────────────────────────────┴──────────────────┴───────┴────────┘
+ Plays in this pool:  0 ████████████ 340 · 1 ██ 30 · 2 ▌ 6 · 3+ ▏ 3
+```
+
+- The context picker reuses `GET /api/contexts`, the same list the Playlists page uses, with observed
+  playlists marked "songs heard so far".
+- Only the first row's chance is exact, because the later rows depend on what was picked before them.
+  The column shows the first-pick chance per song for checking the bias.
+- The play-count spread reuses the `distribution` that `GET /api/contexts/{uri}/coverage` already returns.
+- Follows the existing page patterns (`useApi`, card and table styles from `styles.css`).
+
+#### Step 1 tests: `backend/tests/test_shuffle_engine.py`, `test_shuffle_api.py`
+
+- No repeats until the pool is used up; the next round contains every song again.
+- Gap invariance: with the same seed, a pool with plays {1, 3} gives the same order as {1001, 1003} and {0, 2}.
+- Strong bias, statistically: over 10,000 seeded first picks, a 0-play song is about 9× as likely as a 2-play song (within tolerance).
+- `mark_used` removes a song from the upcoming list; the same seed gives the same order; a new seed gives a different one.
+- Pool for an observed playlist = the heard songs; an unknown context gives an empty pool and a 404.
+
+**Done when:** you open the Shuffle page on a few playlists, reshuffle a few times, and agree the
+order looks fresh and clearly favours songs with fewer plays.
+
+---
+
+### 3.2 Step 2: connecting to Spotify's queue
+
+#### 3.2.0 Short spike on your account (with `SPOTIPLOT_RECORD_DIR` on)
+
+Check these before writing the feeder, because they decide details below:
+
+1. With shuffle **on**, does a song added with `POST /me/player/queue` play before the playlist's own next song?
+2. What `GET /me/player/queue` returns, and whether a pending pick can be found in it by URI.
+3. While a queued song plays, is `context.uri` still the playlist? This affects how a pick is recognised and which context its play is recorded under.
+4. How soon a shuffle off/on toggle shows up in `shuffle_state` / `smart_shuffle`.
+
+If (1) fails with shuffle on, stop and rethink before going further.
+
+#### Backend
+
+- `spotify/client.py`: add `queue()` (`GET /me/player/queue`) and `add_to_queue(uri)`
+  (`POST /me/player/queue?uri=`). The OAuth scope `user-modify-playback-state` is already requested,
+  so no new login is needed.
+- Migration `005_fair_shuffle.sql`:
+  - `shuffle_sessions(id, context_uri, seed, started_at, ended_at, end_reason)`
+  - `shuffle_picks(id, session_id, track_uri, queued_at, outcome play|skip|stale|NULL)`
+  - `plays.source` and `plays.session_id` already exist (migration 001).
+- `shuffle/feeder.py` (new): `FairShuffleFeeder`, a state machine fed each `PlayerSnapshot`, with I/O
+  kept in the service like `tracker.py` and `episodes.py`:
+  - **Active** when `shuffle_state == "shuffle"` (not `smart`) and the context has a non-empty pool.
+  - **New shuffle** (new random seed, new `ShuffleRound`) when shuffle turns off→on, the context
+    changes while shuffle is on, or spotiplot starts with shuffle already on. The current song is
+    marked used, 10 picks are computed, and pick #1 is queued immediately.
+  - **Song change while active**:
+    - The pending pick started: it is recorded as played (`source = 'fair_shuffle'`, `session_id`) and the next pick is queued.
+    - Another song from the pool started (you tapped it): it is marked used and removed from the upcoming list. No new pick is queued if one is still pending.
+    - A song from outside the pool started (one you queued yourself): nothing is queued until a pick is no longer pending.
+  - **Ends** when shuffle turns off or to smart, the context changes, or there has been no playback for 30 minutes.
+    The pending pick can't be removed from Spotify, so it is marked `stale` and plays once.
+  - The rule "never send a second pick while one is pending" is checked by looking for the pending URI in `GET /me/player/queue`.
+- `monitor/service.py`: call the feeder after `tracker.observe()` in `tick()`. Pass the feeder's
+  pending-pick URI and session to `repo.record_play` (`source`, `session_id`). Errors such as 429,
+  403 (not Premium) or 404 (no device) are logged on the status page and never stop the monitor.
+- `GET /api/shuffle/state` returns
+  `{state: on|off|unsupported|error, reason, context, session_id, now_playing, pending: {track, plays}, upcoming: [9 × {track, plays}]}`.
+
+#### UI: the Shuffle page gets a live mode at the top, and the step 1 preview stays below it
+
+```
+ Fair shuffle  ● ON · DEM BEATS            (turn Spotify's shuffle off to stop)
+ Now playing   Lioness — Swedish House Mafia                         3 plays
+ Up next  ▶   Calling (Lose My Mind) — Sebastian Ingrosso    0 plays  queued in Spotify
+          2   Ultra Love — KSHMR, Jason Ross                 1 play
+          …   (positions 2–10 are a preview and are recomputed on each reshuffle)
+```
+
+- Off: "Fair shuffle is off: turn on Spotify's shuffle (not Smart Shuffle) in a playlist to start."
+- Unsupported: the reason, e.g. "No songs known for this playlist yet".
+- It refreshes with the same polling `useApi` that the now-playing area uses.
+
+#### Step 2 tests: `test_feeder.py` (pure) + `test_monitor.py` style with the fake client
+
+- off→on creates a session and queues exactly one pick; on→off ends it, marks the pending pick stale, and queues nothing more.
+- Toggling again gives a new seed and a different order (`seed` differs, upcoming lists differ).
+- Smart Shuffle never activates it; a context change starts a new session.
+- When the pending pick plays, it is recorded as `fair_shuffle` with `session_id`, and exactly one new pick is queued.
+- A song you tap is removed from the upcoming list, and there are no duplicate picks while one is pending.
+- A hand-queued song doesn't trigger a second pick.
+- The recorded spike responses become fixtures for the queue and player parsing.
+
+**Done when:** on your account, toggling shuffle on in a playlist plays the shown pick next; each
+reshuffle shows a new order; turning shuffle off goes back to Spotify after at most one stray pick;
+and a song you queue by hand plays after at most one pick.
 
 ---
 

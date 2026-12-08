@@ -10,7 +10,7 @@ import httpx
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from spotiplot.api import auth, contexts, pages, stats, status
+from spotiplot.api import auth, contexts, pages, shuffle, stats, status
 from spotiplot.config import Settings
 from spotiplot.context import AppContext
 from spotiplot.db import connect
@@ -78,6 +78,7 @@ def create_app(
     app.include_router(status.router)
     app.include_router(stats.router)
     app.include_router(contexts.router)
+    app.include_router(shuffle.router)
     static = settings.static_dir or Path(__file__).parent / "static"
     if (static / "index.html").is_file():
         # The React dashboard. Mounted last so /api and /auth routes win.

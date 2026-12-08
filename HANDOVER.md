@@ -8,7 +8,7 @@ Last updated: 2026-12-07 · Branch `v2` · Plan: [SPOTIPLOT_PLAN.md](SPOTIPLOT_P
 |---|---|
 | Stage 1 — Collector (OAuth, Spotify client, play/skip tracking, SQLite, Docker) | **Code complete; running locally since 2026-12-02** (98 plays, 16 skips by 2026-12-07). Acceptance check pending. |
 | Stage 2 — Dashboard (React + FastAPI) | **Code complete, in use**: the owner runs it daily in dark mode on real data. Light mode, phone layout and the Podcasts page not yet checked. CI not yet run. |
-| Stage 3 — Fair shuffle | Not started. Begins with a spike on the real account. |
+| Stage 3 — Fair shuffle | **Step 1 (algorithm + preview page) written 2026-12-08, awaiting review.** Step 2 (Spotify queue) not started. Design: `SPOTIPLOT_PLAN.md` §3. |
 
 What is confirmed:
 
@@ -66,6 +66,8 @@ Browser ──HTTPS──▶ reverse proxy ──▶ :8000  uvicorn / FastAPI  (
 | `db/stats.py` | All read-only stats/coverage SQL. Registers nothing; uses the `local_ts(ts, tz)` SQL function that `database.connect()` registers (DST-correct local time) |
 | `library/sync.py` | `LibrarySync`: background sync of owned/collaborative playlists (by `snapshot_id`), Liked Songs (first-page fingerprint), and played albums (once). Startup +20 s, every 6 h, after login, or `POST /api/contexts/sync` |
 | `api/auth.py`, `api/status.py`, `api/pages.py` | HTTP routes |
+| `shuffle/engine.py` | **Pure fair-shuffle sampler** (`ShuffleRound`): weight `1/(1 + plays − min)²`, drawn one song at a time, no repeats within a round |
+| `db/shuffle.py`, `api/shuffle.py` | Pool of a context (reuses the coverage CTEs) and `GET /api/shuffle/preview` |
 | `api/stats.py`, `api/contexts.py` | `/api/stats/{overview,top,timeline,heatmap,skips,podcasts}`, `/api/contexts`, `/api/contexts/{uri}/coverage`. Shared filter: `from`/`to` local dates (inclusive) + `tz` (IANA; default env `TZ`, else UTC) |
 
 Tests are in `backend/tests/`: `test_tracker.py` (state machine scenarios), `test_episodes.py` (podcast segments), `test_library_sync.py`, `test_stats_api.py`, `test_logging.py` (access-log filter), `test_client.py` (HTTP error handling via `httpx.MockTransport`), `test_monitor.py` (service → SQLite), `test_api.py` (login flow), `test_models.py` (parsing the fixture files).
@@ -170,7 +172,10 @@ Still to do for Stage 2:
 
 ### Stage 3
 
-Run the queue-behaviour spike (plan §3.0) on the real account; it can happen alongside Stage 2. Then build the weighting engine, the one-ahead queue feeder, and the shuffle UI.
+Redesigned with the owner on 2026-12-08 (see `SPOTIPLOT_PLAN.md` §3): Spotify's own regular-shuffle switch turns fair shuffle on and off, and each switch-on reshuffles.
+
+1. **Step 1 (done, to validate):** the engine, `GET /api/shuffle/preview` and the Shuffle page. The owner opens it on a few playlists, reshuffles, and confirms the order looks fresh and favours less-played songs.
+2. **Step 2:** a short spike on the real account (plan §3.2.0), then the queue feeder, live mode on the Shuffle page, migration 005.
 
 ## 8. Known limitations and caveats
 

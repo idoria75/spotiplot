@@ -329,7 +329,8 @@ code {
   align-items: center;
   gap: 8px;
 }
-input[type="date"] {
+input[type="date"],
+select {
   font: inherit;
   font-size: 13px;
   padding: 4px 8px;
@@ -479,6 +480,17 @@ input[type="date"] {
   height: 100%;
   min-width: 8px;
   background: repeating-linear-gradient(90deg, var(--series-1) 0 8px, transparent 8px 10px);
+}
+
+/* Distribution row on the Shuffle page: bar then count. */
+.bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bar-row .bar-track {
+  flex: 1;
+  margin-top: 0;
 }
 
 /* -- playlists table --------------------------------------------------------- */
