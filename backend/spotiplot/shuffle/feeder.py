@@ -7,7 +7,13 @@ a new session draws a new order. Smart Shuffle and shuffle off mean no session.
 Spotify's API can only append to the queue, so exactly one pick is kept waiting there:
 the next one is added as soon as the previous pick starts playing. Songs you queue
 yourself therefore play after at most that one pick, and ending a session leaves at most
-one stray pick behind (it plays once; it can't be removed).
+one stray pick behind (it plays once; it can't be removed). A session that starts while
+such a leftover may still be queued (resumed after a long pause, shuffle toggled, spotiplot
+restarted) first checks the queue: a leftover still there becomes its first pick instead of
+a second song being added behind it.
+
+While paused nothing changes: the switch and the context are read again once playback
+resumes (a paused or inactive player doesn't always report them faithfully).
 
 The service feeds every player snapshot to observe() and carries out the returned events
 (database writes, POST /me/player/queue). When a song other than the waiting pick starts,
@@ -62,6 +68,7 @@ class SessionEnded:
 class Enqueue:
     session: Session
     uri: str
+    already_queued: bool = False  # a leftover pick kept: record it, don't add it again
 
 
 @dataclass(frozen=True)
@@ -84,6 +91,7 @@ class FairShuffleFeeder:
         self,
         load_pool: Callable[[str], Sequence[Candidate]],
         new_seed: Callable[[], int] = lambda: random.SystemRandom().randrange(2**31),
+        leftover: str | None = None,
     ) -> None:
         self._load_pool = load_pool
         self._new_seed = new_seed
@@ -94,6 +102,8 @@ class FairShuffleFeeder:
         self._idle_since: datetime | None = None
         self._unsupported: tuple[str, datetime] | None = None
         self._retry_uri: str | None = None
+        # A pick of an ended session (or of before a restart) that may still be queued.
+        self._leftover: str | None = leftover
 
     # -- input ----------------------------------------------------------------
 
@@ -107,9 +117,7 @@ class FairShuffleFeeder:
             self._idle_since = self._idle_since or now
             if s is not None and now - self._idle_since >= IDLE_END:
                 return self._end("idle")
-            if snap.kind == "none":
-                return events
-            # Paused: still follow the shuffle switch and the context below.
+            return events  # paused: decide again once playback resumes
         else:
             self._idle_since = None
 
@@ -120,6 +128,8 @@ class FairShuffleFeeder:
             return events
 
         uri = snap.track.uri
+        if uri == self._leftover:
+            self._leftover = None  # it is playing: no longer queued
         shuffle_on = snap.shuffle_state == "shuffle"
         # A song we queued, or one you queued, may report no context (or another one): only
         # a different context while one of the context's own songs plays counts as a change.
@@ -147,8 +157,6 @@ class FairShuffleFeeder:
             if context is None:
                 self.state, self.reason = "unsupported", "Not playing from a playlist or album"
                 return events
-            if not snap.is_playing:
-                return events  # start when playback does
             return events + self._start(context, uri, now)
 
         events += self._track(uri)
@@ -159,7 +167,18 @@ class FairShuffleFeeder:
         """The service's answer to needs_queue_check: the URIs now in Spotify's queue."""
         self.needs_queue_check = False
         s = self.session
-        if s is None or s.pending is None or s.pending in uris:
+        if s is None:
+            return []
+        if s.pending is None and self._leftover is not None:
+            leftover, self._leftover = self._leftover, None
+            if leftover not in uris:
+                return self._feed()
+            s.pending = leftover  # it plays next anyway: it is this session's first pick
+            s.round.mark_used(leftover)
+            return [Enqueue(s, leftover, already_queued=True)]
+        if s.pending is None:
+            return self._feed()
+        if s.pending in uris:
             return []
         missed = PickMissed(s, s.pending)
         s.pending = None
@@ -203,6 +222,9 @@ class FairShuffleFeeder:
         self.session = s
         self.state, self.reason = "on", None
         self._retry_uri = None
+        if self._leftover is not None:
+            self.needs_queue_check = True  # is it still queued? (queue_seen decides)
+            return [SessionStarted(s)]
         return [SessionStarted(s), *self._feed()]
 
     def _end(self, reason: str) -> list[Event]:
@@ -212,6 +234,8 @@ class FairShuffleFeeder:
         self.state, self.reason = "off", None
         if s is None:
             return []
+        if s.pending is not None:
+            self._leftover = s.pending
         return [SessionEnded(s, reason, s.pending)]
 
     def _track(self, uri: str) -> list[Event]:
@@ -233,8 +257,8 @@ class FairShuffleFeeder:
 
     def _feed(self) -> list[Event]:
         s = self.session
-        if s is None or s.pending is not None:
-            return []
+        if s is None or s.pending is not None or self._leftover is not None:
+            return []  # a pick is waiting, or a leftover's queue check is
         if self._retry_uri is not None:
             uri, self._retry_uri = self._retry_uri, None
         else:

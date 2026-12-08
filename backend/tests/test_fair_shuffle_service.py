@@ -179,6 +179,45 @@ async def test_sessions_left_open_by_a_restart_are_closed(tmp_path):
     conn.close()
 
 
+async def test_a_pick_queued_before_a_restart_is_kept_not_doubled(tmp_path):
+    m, client, clock, conn = make_service(tmp_path)
+    await listen(m, client, clock, SONGS[0], seconds=6)
+    (pick,) = client.queued
+    conn.close()  # restart while the pick waits in Spotify's queue
+    m, client, clock, conn = make_service(tmp_path)
+    client.queue_items = [pick]
+    await listen(m, client, clock, SONGS[0], seconds=6)
+    assert client.queued == []  # nothing added behind it
+    picks = rows(conn, "SELECT session_id, track_uri, outcome FROM shuffle_picks ORDER BY id")
+    assert picks == [
+        {"session_id": 1, "track_uri": pick, "outcome": "stale"},
+        {"session_id": 2, "track_uri": pick, "outcome": None},
+    ]
+    # When it plays it counts for the new session, and the next pick is queued.
+    await listen(m, client, clock, pick, seconds=180)
+    assert len(client.queued) == 1
+    await listen(m, client, clock, client.queued[0], seconds=3)  # its play is saved
+    assert rows(conn, "SELECT outcome FROM shuffle_picks WHERE id = 2") == [{"outcome": "play"}]
+    conn.close()
+
+
+async def test_resuming_after_a_long_pause_does_not_add_a_second_song(env):
+    m, client, clock, conn = env
+    await listen(m, client, clock, SONGS[0], seconds=6)
+    for _ in range(40):  # paused for 40 min: the session ends (idle)
+        client.player_results.append(
+            player(SONGS[0], 6000, shuffle=True, context_uri=PLAYLIST, playing=False)
+        )
+        await m.tick()
+        clock.advance(60)
+    await listen(m, client, clock, SONGS[0], seconds=6)
+    assert len(client.queued) == 1
+    assert [r["end_reason"] for r in rows(conn, "SELECT end_reason FROM shuffle_sessions")] == [
+        "idle",
+        None,
+    ]
+
+
 async def test_unexpected_enqueue_error_still_records_the_session(env):
     m, client, clock, conn = env
     client.fail_enqueue = ValueError("Expecting value: line 1 column 1 (char 0)")

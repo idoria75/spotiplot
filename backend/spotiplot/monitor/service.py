@@ -92,8 +92,10 @@ class MonitorService:
         self.shuffle_error: str | None = None
         self._fair_playing: tuple[str, int] | None = None  # (track uri, session id)
         if settings.fair_shuffle:
-            self.shuffle = FairShuffleFeeder(lambda uri: shuffle_db.pool(self.conn, uri))
-            shuffle_db.end_open_sessions(conn, now())
+            leftover = shuffle_db.end_open_sessions(conn, now())
+            self.shuffle = FairShuffleFeeder(
+                lambda uri: shuffle_db.pool(self.conn, uri), leftover=leftover
+            )
 
         self.state: MonitorState = "starting"
         self.last_error: str | None = None
@@ -363,6 +365,11 @@ class MonitorService:
 
     async def _enqueue(self, event: Enqueue, now: datetime) -> None:
         assert self.shuffle is not None
+        if event.already_queued:  # a leftover still waiting in Spotify's queue: just record it
+            if event.session.id is not None:
+                shuffle_db.add_pick(self.conn, event.session.id, event.uri, now)
+            log.info("Fair shuffle: kept %s, still in Spotify's queue", event.uri)
+            return
         try:
             await self.client.add_to_queue(event.uri)
         except (SpotifyAPIError, RateLimited, SpotifyUnavailable) as e:

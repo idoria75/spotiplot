@@ -99,16 +99,54 @@ def test_switching_off_ends_the_session_and_reports_the_stale_pick():
     assert f.observe(snap(pick, shuffle="off"), T0 + timedelta(minutes=3)) == []
 
 
-def test_switching_on_again_reshuffles():
+def test_switching_on_again_reshuffles_and_keeps_the_leftover_pick():
     f = feeder()
     first = f.observe(snap(SONGS[0]), T0)
-    order1 = [enqueued(first)[0], *(c.uri for c in f.upcoming(9))]
+    (pick,) = enqueued(first)
+    order1 = [c.uri for c in f.upcoming(9)]
     f.observe(snap(SONGS[0], shuffle="off"), T0 + timedelta(seconds=3))
     second = f.observe(snap(SONGS[0]), T0 + timedelta(seconds=6))
-    assert kinds(second) == ["SessionStarted", "Enqueue"]
+    # The first session's pick may still be queued: look before adding anything.
+    assert kinds(second) == ["SessionStarted"] and f.needs_queue_check
     assert second[0].session.seed != first[0].session.seed
-    order2 = [enqueued(second)[0], *(c.uri for c in f.upcoming(9))]
-    assert order1 != order2
+    events = f.queue_seen([pick])
+    assert kinds(events) == ["Enqueue"] and events[0].uri == pick and events[0].already_queued
+    assert f.session.pending == pick
+    order2 = [c.uri for c in f.upcoming(9)]
+    assert order1 != order2 and pick not in order2
+
+
+def test_a_leftover_gone_from_the_queue_is_replaced_by_a_new_pick():
+    f = feeder()
+    (pick,) = enqueued(f.observe(snap(SONGS[0]), T0))
+    f.observe(snap(SONGS[0], shuffle="off"), T0 + timedelta(seconds=3))
+    f.observe(snap(SONGS[0]), T0 + timedelta(seconds=6))
+    events = f.queue_seen([])
+    assert kinds(events) == ["Enqueue"] and not events[0].already_queued
+    assert events[0].uri != pick or len(POOLS[P1]) == 1
+
+
+def test_a_leftover_that_played_needs_no_queue_check():
+    f = feeder()
+    (pick,) = enqueued(f.observe(snap(SONGS[0]), T0))
+    f.observe(snap(SONGS[0], shuffle="off"), T0 + timedelta(seconds=3))
+    f.observe(snap(pick, shuffle="off"), T0 + timedelta(minutes=3))
+    assert kinds(f.observe(snap(pick), T0 + timedelta(minutes=4))) == [
+        "SessionStarted",
+        "Enqueue",
+    ]
+
+
+def test_a_leftover_from_before_a_restart_is_checked_first():
+    seeds = count(1)
+    f = FairShuffleFeeder(
+        lambda uri: POOLS.get(uri, []), new_seed=lambda: next(seeds), leftover=SONGS[7]
+    )
+    assert kinds(f.observe(snap(SONGS[0]), T0)) == ["SessionStarted"]
+    assert f.needs_queue_check
+    assert enqueued(f.observe(snap(SONGS[0]), T0 + timedelta(seconds=3))) == []  # still waiting
+    (event,) = f.queue_seen([SONGS[7]])
+    assert event.uri == SONGS[7] and event.already_queued
 
 
 def test_smart_shuffle_never_starts_it_and_ends_a_running_one():
@@ -124,7 +162,7 @@ def test_another_context_starts_a_new_session():
     f = feeder()
     f.observe(snap(SONGS[0]), T0)
     events = f.observe(snap(SONGS[1], context=P2), T0 + timedelta(seconds=3))
-    assert kinds(events) == ["SessionEnded", "SessionStarted", "Enqueue"]
+    assert kinds(events) == ["SessionEnded", "SessionStarted"]  # then the leftover check
     assert events[0].reason == "context changed" and f.session.context_uri == P2
 
 
@@ -181,16 +219,36 @@ def test_paused_long_enough_ends_it_and_play_starts_a_new_one():
     assert kinds(events) == ["SessionEnded"] and events[0].reason == "idle"
     # Still paused: no new session until playback resumes.
     assert f.observe(snap(SONGS[0], playing=False), T0 + IDLE_END + timedelta(seconds=20)) == []
+    # Its pick is probably still queued: no second song before the queue is checked.
     assert kinds(f.observe(snap(SONGS[0]), T0 + IDLE_END + timedelta(minutes=1))) == [
-        "SessionStarted",
-        "Enqueue",
+        "SessionStarted"
     ]
+    assert f.needs_queue_check
 
 
-def test_switching_off_while_paused_is_noticed():
+def test_pause_and_resume_change_nothing():
+    f = feeder()
+    (pick,) = enqueued(f.observe(snap(SONGS[0]), T0))
+    session = f.session
+    for i in range(1, 20):
+        assert f.observe(snap(SONGS[0], playing=False), T0 + timedelta(seconds=10 * i)) == []
+    assert f.observe(snap(SONGS[0]), T0 + timedelta(minutes=5)) == []
+    assert f.session is session and session.pending == pick and not f.needs_queue_check
+
+
+def test_a_paused_player_s_report_is_ignored_until_playback_resumes():
     f = feeder()
     f.observe(snap(SONGS[0]), T0)
-    events = f.observe(snap(SONGS[0], shuffle="off", playing=False), T0 + timedelta(seconds=10))
+    paused = [
+        snap(SONGS[0], shuffle="off", playing=False),
+        snap(SONGS[0], context=P2, playing=False),
+        snap(SONGS[0], context=None, playing=False),
+    ]
+    for i, s in enumerate(paused):
+        assert f.observe(s, T0 + timedelta(seconds=10 * (i + 1))) == []
+    assert f.session is not None
+    # Resumed with shuffle really off: now it ends.
+    events = f.observe(snap(SONGS[0], shuffle="off"), T0 + timedelta(minutes=1))
     assert kinds(events) == ["SessionEnded"]
 
 

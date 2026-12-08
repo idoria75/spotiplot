@@ -88,12 +88,24 @@ def end_session(conn: sqlite3.Connection, session_id: int, at: datetime, reason:
     )
 
 
-def end_open_sessions(conn: sqlite3.Connection, at: datetime) -> None:
-    """Sessions left open by a crash or restart."""
+def end_open_sessions(conn: sqlite3.Connection, at: datetime) -> str | None:
+    """Close sessions left open by a crash or restart. Returns their latest pick that was
+    queued but not resolved (it may still be waiting in Spotify's queue), marked stale."""
+    row = conn.execute(
+        """
+        SELECT p.id, p.track_uri FROM shuffle_picks p
+        JOIN shuffle_sessions s ON s.id = p.session_id
+        WHERE s.ended_at IS NULL AND p.outcome IS NULL
+        ORDER BY p.id DESC LIMIT 1
+        """
+    ).fetchone()
+    if row is not None:
+        conn.execute("UPDATE shuffle_picks SET outcome = 'stale' WHERE id = ?", (row["id"],))
     conn.execute(
         "UPDATE shuffle_sessions SET ended_at = ?, end_reason = 'restart' WHERE ended_at IS NULL",
         (to_db(at),),
     )
+    return row["track_uri"] if row is not None else None
 
 
 def add_pick(conn: sqlite3.Connection, session_id: int, track_uri: str, at: datetime) -> int:
