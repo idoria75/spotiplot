@@ -1,11 +1,107 @@
-import { ApiError, type Coverage, type ShufflePreview, type Status } from "../api";
+import {
+  ApiError,
+  type Coverage,
+  type ShufflePreview,
+  type ShuffleState,
+  type ShuffleTrack,
+  type Status,
+} from "../api";
 import { Card, Empty, ErrorNote, SpotifyLink } from "../components/ui";
 import { artistNames, fmtCount, fmtPercent } from "../format";
 import { useApi } from "../hooks";
 
-/** Step 1 of fair shuffle: preview the next picks for the playlist playing now. Nothing is
- * sent to Spotify. */
 export function ShufflePage() {
+  const live = useApi<ShuffleState>("/api/shuffle/state", {}, 5_000);
+  if (live.data?.state === "on") return <LivePanel live={live.data} />;
+  return <PreviewPanel live={live.data} liveError={live.error} />;
+}
+
+const OFF_TEXT: Record<Exclude<ShuffleState["state"], "on">, string> = {
+  off: "Fair shuffle is off. Turn on Spotify's shuffle (regular, not Smart Shuffle) in a playlist, Liked Songs or an album to start it.",
+  unsupported: "Spotify's shuffle is on, but fair shuffle can't run here.",
+  disabled: "Fair shuffle is turned off on the server.",
+};
+
+/** Fair shuffle running: what plays now, the pick waiting in Spotify's queue, and what follows. */
+function LivePanel({ live }: { live: ShuffleState }) {
+  const uri = live.context?.uri ?? null;
+  const coverage = useApi<Coverage>(uri ? `/api/contexts/${encodeURIComponent(uri)}/coverage` : null, {
+    limit: 1,
+  });
+  const rows: { label: string; track: ShuffleTrack; note?: string; className?: string }[] = [];
+  if (live.now_playing) {
+    rows.push({
+      label: "Now",
+      track: live.now_playing,
+      note: live.now_playing.is_pick ? "fair pick" : undefined,
+      className: "live-now",
+    });
+  }
+  if (live.pending) rows.push({ label: "▶ Next", track: live.pending, note: "queued in Spotify", className: "live-next" });
+  live.upcoming.forEach((t, i) => rows.push({ label: String(i + 2), track: t }));
+
+  return (
+    <>
+      <Card
+        className="shuffle-card"
+        title={
+          <>
+            Fair shuffle <span className="live-on">● On</span>
+            {live.context?.name ? ` · ${live.context.name}` : ""}
+          </>
+        }
+        subtitle="Turn Spotify's shuffle off to stop, and on again to reshuffle. Only the next song is in Spotify's queue; the rest are picked as you go and redrawn on each reshuffle."
+      >
+        {live.error && (
+          <p className="notice error" role="alert">
+            <span aria-hidden="true">⚠</span> {live.error}
+          </p>
+        )}
+        <TrackTable rows={rows} />
+      </Card>
+      {coverage.data?.uri === uri && coverage.data.distribution.length > 0 && <Distribution data={coverage.data} />}
+    </>
+  );
+}
+
+function TrackTable({ rows }: { rows: { label: string; track: ShuffleTrack; note?: string; className?: string }[] }) {
+  return (
+    <div className="table-scroll">
+      <table className="responsive">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Song</th>
+            <th>Artist</th>
+            <th className="num">Plays</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={`${r.label}-${r.track.uri}`} className={r.className}>
+              <td data-label="#">{r.label}</td>
+              <td data-label="Song">
+                <SpotifyLink uri={r.track.uri}>{r.track.name}</SpotifyLink>
+                <div className="small muted">
+                  {r.track.album}
+                  {r.note && <span className="live-note"> · {r.note}</span>}
+                </div>
+              </td>
+              <td data-label="Artist">{artistNames(r.track.artists)}</td>
+              <td data-label="Plays" className="num">
+                {fmtCount(r.track.plays)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Fair shuffle not running: why, and a preview of what it would play in the playlist playing now
+ * (nothing is sent to Spotify). */
+function PreviewPanel({ live, liveError }: { live: ShuffleState | undefined; liveError: Error | undefined }) {
   // Polled, so the preview follows you when you start another playlist.
   const status = useApi<Status>("/api/status", {}, 15_000);
   const nowPlaying = status.data?.monitor.now_playing ?? null;
@@ -24,14 +120,23 @@ export function ShufflePage() {
       <Card
         className="shuffle-card"
         title={p ? `Fair shuffle · ${p.context.name}` : "Fair shuffle"}
-        subtitle="The next 10 songs fair shuffle would play from the playlist playing now, favouring songs with fewer plays. Preview only: nothing is sent to Spotify yet."
+        subtitle={
+          live && live.state !== "on"
+            ? `${OFF_TEXT[live.state]}${live.reason ? ` (${live.reason}.)` : ""} Below: the 10 songs it would play next here.`
+            : "The next 10 songs fair shuffle would play from the playlist playing now, favouring songs with fewer plays."
+        }
         actions={
           <button type="button" className="button" onClick={preview.reload} disabled={!uri || preview.loading}>
             ⟳ Reshuffle
           </button>
         }
       >
-        <ErrorNote error={status.error ?? (unknown ? undefined : preview.error)} />
+        <ErrorNote error={liveError ?? status.error ?? (unknown ? undefined : preview.error)} />
+        {live?.error && (
+          <p className="notice error" role="alert">
+            <span aria-hidden="true">⚠</span> {live.error}
+          </p>
+        )}
         {status.data && !nowPlaying && (
           <Empty>Nothing is playing. Start a playlist, Liked Songs or an album on Spotify.</Empty>
         )}

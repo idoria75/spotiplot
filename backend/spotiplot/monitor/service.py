@@ -17,8 +17,18 @@ from typing import Any, Literal
 
 from spotiplot.config import Settings
 from spotiplot.db import library, repo
+from spotiplot.db import shuffle as shuffle_db
 from spotiplot.monitor.episodes import EpisodeListen, EpisodeTracker
 from spotiplot.monitor.tracker import FinishedPlay, PlayTracker
+from spotiplot.shuffle.feeder import (
+    Enqueue,
+    Event,
+    FairShuffleFeeder,
+    PickMissed,
+    PickStarted,
+    SessionEnded,
+    SessionStarted,
+)
 from spotiplot.spotify.client import SpotifyClient
 from spotiplot.spotify.errors import (
     NeedsLogin,
@@ -77,6 +87,13 @@ class MonitorService:
         # has no stored entry yet (main.py wires it to the library sync).
         self.on_new_context: Callable[[str], None] | None = None
         self._signaled_contexts: set[str] = set()
+        # Fair shuffle (None when SPOTIPLOT_FAIR_SHUFFLE=off).
+        self.shuffle: FairShuffleFeeder | None = None
+        self.shuffle_error: str | None = None
+        self._fair_playing: tuple[str, int] | None = None  # (track uri, session id)
+        if settings.fair_shuffle:
+            self.shuffle = FairShuffleFeeder(lambda uri: shuffle_db.pool(self.conn, uri))
+            shuffle_db.end_open_sessions(conn, now())
 
         self.state: MonitorState = "starting"
         self.last_error: str | None = None
@@ -140,6 +157,8 @@ class MonitorService:
             return self._fail("error", repr(e), ERROR_INTERVAL)
 
         self._succeed(snap)
+        if self.shuffle is not None:
+            await self._feed_shuffle(snap, now)
         # Reconcile after observing, so a track that ended during an outage is
         # first closed by the tracker and then deduplicated, not inserted twice.
         if self._reconcile_pending:
@@ -161,6 +180,9 @@ class MonitorService:
         listen = self.episodes.flush(self.now())
         if listen is not None:
             self._save_listen(listen)
+        if self.shuffle is not None:
+            for event in self.shuffle.shutdown():
+                self._record_shuffle_event(event, self.now())
 
     # -- recently-played backfill -------------------------------------------
 
@@ -215,6 +237,11 @@ class MonitorService:
     # -- helpers -------------------------------------------------------------
 
     def _save(self, play: FinishedPlay) -> None:
+        source, session_id = "organic", None
+        if self._fair_playing is not None and self._fair_playing[0] == play.track.uri:
+            source, session_id = "fair_shuffle", self._fair_playing[1]
+            self._fair_playing = None
+            shuffle_db.set_pick_outcome(self.conn, session_id, play.track.uri, play.outcome)
         repo.record_play(
             self.conn,
             track=play.track,
@@ -225,11 +252,14 @@ class MonitorService:
             context_uri=play.context_uri,
             context_type=play.context_type,
             shuffle_state=play.shuffle_state,
+            source=source,
+            session_id=session_id,
         )
         self._signal_new_context(play.context_uri, play.context_type)
         log.info(
-            "%s: %s - %s (%d/%d ms)",
+            "%s%s: %s - %s (%d/%d ms)",
             play.outcome.upper(),
+            " (fair shuffle)" if source == "fair_shuffle" else "",
             play.track.artist_names,
             play.track.title,
             play.played_ms,
@@ -283,15 +313,75 @@ class MonitorService:
         self.last_error = error
         return max(delay, 1.0)
 
-    def _record_raw(self, data: Any) -> None:
+    def _record_raw(self, data: Any, kind: str = "player") -> None:
         if self.settings.record_dir is None:
             return
         try:
             self.settings.record_dir.mkdir(parents=True, exist_ok=True)
             now = self.now()
-            path = self.settings.record_dir / f"player-{now:%Y%m%d}.jsonl"
+            path = self.settings.record_dir / f"{kind}-{now:%Y%m%d}.jsonl"
             with path.open("a", encoding="utf-8") as f:
                 line = {"at": to_db(now), "mono": self.mono(), "response": data}
                 f.write(json.dumps(line) + "\n")
         except OSError as e:
-            log.warning("Could not record raw player response: %r", e)
+            log.warning("Could not record raw %s response: %r", kind, e)
+
+    # -- fair shuffle ----------------------------------------------------------
+
+    async def _feed_shuffle(self, snap: PlayerSnapshot, now: datetime) -> None:
+        """Let the feeder react to this poll. Its failures never stop play tracking."""
+        assert self.shuffle is not None
+        try:
+            events = self.shuffle.observe(snap, now)
+            if self.shuffle.needs_queue_check:
+                data = await self.client.queue()
+                self._record_raw(data, "queue")
+                items = data.get("queue") if isinstance(data, dict) else None
+                uris = [i.get("uri") for i in items or [] if isinstance(i, dict)]
+                events += self.shuffle.queue_seen([u for u in uris if isinstance(u, str)])
+            for event in events:
+                if isinstance(event, Enqueue):
+                    await self._enqueue(event, now)
+                else:
+                    self._record_shuffle_event(event, now)
+        except Exception as e:
+            error = str(e) or repr(e)
+            if error != self.shuffle_error:
+                log.warning("Fair shuffle: %r", e)
+            self.shuffle_error = error
+
+    async def _enqueue(self, event: Enqueue, now: datetime) -> None:
+        assert self.shuffle is not None
+        try:
+            await self.client.add_to_queue(event.uri)
+        except (SpotifyAPIError, RateLimited, SpotifyUnavailable) as e:
+            self.shuffle.enqueue_failed(event.uri)
+            error = f"Could not add to Spotify's queue: {e}"
+            if error != self.shuffle_error:  # it is retried every poll: log it once
+                log.warning("Fair shuffle: %s", error)
+            self.shuffle_error = error
+            return
+        self.shuffle_error = None
+        if event.session.id is not None:
+            shuffle_db.add_pick(self.conn, event.session.id, event.uri, now)
+        log.info("Fair shuffle: queued %s", event.uri)
+
+    def _record_shuffle_event(self, event: Event, now: datetime) -> None:
+        if isinstance(event, SessionStarted):
+            s = event.session
+            s.id = shuffle_db.start_session(self.conn, s.context_uri, s.seed, now)
+            log.info("Fair shuffle on: %s (session %d)", s.context_uri, s.id)
+        elif isinstance(event, SessionEnded):
+            s = event.session
+            if s.id is not None:
+                shuffle_db.end_session(self.conn, s.id, now, event.reason)
+                if event.stale_uri is not None:
+                    shuffle_db.set_pick_outcome(self.conn, s.id, event.stale_uri, "stale")
+            log.info("Fair shuffle off (%s)", event.reason)
+        elif isinstance(event, PickStarted):
+            if event.session.id is not None:
+                self._fair_playing = (event.uri, event.session.id)
+        elif isinstance(event, PickMissed):
+            if event.session.id is not None:
+                shuffle_db.set_pick_outcome(self.conn, event.session.id, event.uri, "missed")
+            log.info("Fair shuffle: %s left the queue unplayed", event.uri)

@@ -89,6 +89,14 @@ class SpotifyClient:
         """Current playback state, or None when nothing is active (HTTP 204)."""
         return await self.request("GET", "/me/player", params={"additional_types": "episode"})
 
+    async def queue(self) -> dict[str, Any]:
+        """The user's queue: `currently_playing` and the upcoming `queue` items."""
+        return await self.request("GET", "/me/player/queue") or {}
+
+    async def add_to_queue(self, uri: str) -> None:
+        """Append a track to the end of the user's queue (Premium only)."""
+        await self.request("POST", "/me/player/queue", params={"uri": uri})
+
     async def recently_played(
         self, *, after_ms: int | None = None, limit: int = 50
     ) -> dict[str, Any]:

@@ -494,6 +494,26 @@ select {
   flex: none;
 }
 
+/* Live fair shuffle: on marker, and the now / next rows. */
+.live-on {
+  color: var(--accent);
+  font-size: 0.8em;
+  font-weight: 600;
+  margin-left: 4px;
+}
+.live-note {
+  color: var(--accent);
+  font-weight: 600;
+}
+tr.live-now td,
+tr.live-next td {
+  font-weight: 600;
+}
+tr.live-next td:first-child {
+  box-shadow: inset 4px 0 0 var(--accent);
+  padding-left: 12px;
+}
+
 /* Distribution row on the Shuffle page: bar then count. */
 .bar-row {
   display: flex;

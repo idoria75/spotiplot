@@ -25,7 +25,7 @@ dashboard.
 | **Overview** | Listening time, plays, skips, distinct songs/artists/albums, what's playing now, and the most played songs, artists and albums |
 | **Over time** | Plays and skips per day or week, and a weekday × hour heatmap in your time zone |
 | **Playlists** | For each of your playlists, Liked Songs and played albums: how many songs you have actually heard, the play-count spread, the least-played songs and the most skipped ones |
-| **Shuffle** | Fair shuffle preview: the 10 songs fair shuffle would play next from the playlist, Liked Songs or album playing now, with their plays. Less-played songs are strongly favoured; *Reshuffle* draws a new order. Nothing is sent to Spotify yet |
+| **Shuffle** | Fair shuffle (below): what's playing, the next pick waiting in Spotify's queue and the 9 after it, with their plays. When it's off, a preview of what it would play in the current playlist (*Reshuffle* draws a new one) |
 | **Podcasts** | The shows you listen to, by time listened, with how many episodes you heard. Podcast time also counts in the Overview total and the heatmap |
 | **Skipped** | The songs you skip most, with skip rate and where in the song you usually skip. Each links to Spotify so you can remove it there (spotiplot never edits your playlists) |
 | **Status** | Spotify login (and renewal), recorder and library-sync state |
@@ -35,6 +35,19 @@ page. Every chart has a table view.
 
 The dashboard has a light and a dark theme and follows your system's setting (on most systems,
 the appearance or dark-mode switch in the OS settings; some browsers can override it per site).
+
+### Fair shuffle
+
+Spotify's shuffle switch controls it. Turn on Spotify's **regular** shuffle (not Smart Shuffle) in
+a playlist, Liked Songs or an album, and spotiplot starts adding songs to your queue, strongly
+favouring the ones you've played least: a song's chance is `1 / (1 + plays above the least
+played)²`. No song repeats until all have come up. Turn shuffle off and it stops; turn it on
+again and it draws a new order.
+
+Spotify only lets apps add to the queue, never remove from it, so spotiplot keeps exactly one
+song waiting there. Songs you queue yourself play after at most that one, and after you turn
+shuffle off that one song still plays. It needs Spotify Premium (like every app that controls
+playback). Set `SPOTIPLOT_FAIR_SHUFFLE=off` to switch the feature off entirely.
 
 Playlist coverage needs the track lists of your playlists. spotiplot copies them in the
 background every 6 hours (or when you press *Sync library now*): playlists you own or collaborate
@@ -115,6 +128,7 @@ sqlite3 spotiplot.db "SELECT t.title, COUNT(*) FROM plays p JOIN tracks t ON t.u
 | `GET /api/stats/heatmap` | 7 × 24 cells, weekday 0 = Monday; minutes of music and podcasts (`music_ms`, `podcast_ms`, `listening_ms`) plus play/skip counts |
 | `GET /api/stats/podcasts?limit=` | Podcasts (shows) by time listened, with episodes heard and when |
 | `GET /api/stats/skips?min_skips=&context=&limit=` | Most skipped songs, optionally only those in one playlist |
+| `GET /api/shuffle/state` | What fair shuffle is doing: `on`/`off`/`unsupported`/`disabled`, the context, now playing, the pick in Spotify's queue and the next 9, each with plays |
 | `GET /api/shuffle/preview?context=&seed=` | The next 10 fair-shuffle picks for a context, with plays and each song's chance of being first. Omit `seed` for a new order |
 | `GET /api/contexts` | Synced playlists/albums with how much of each you have heard, plays made from each and when you last listened to it |
 | `GET /api/contexts/{uri}/coverage?limit=` | Play-count distribution, least-played songs and every song (most played first) of one of them |
@@ -156,7 +170,7 @@ A new chart is one SQL query in `backend/spotiplot/db/stats.py`, one endpoint in
 CI (`.github/workflows/ci.yml`) lints and tests both halves, then builds the image for amd64 and
 arm64 and pushes it to GHCR on pushes to `master`/`v2` and on `vX.Y.Z` tags.
 
-Set `SPOTIPLOT_RECORD_DIR` to save every raw `GET /me/player` response as JSONL. That's useful
+Set `SPOTIPLOT_RECORD_DIR` to save every raw `GET /me/player` (and `GET /me/player/queue`) response as JSONL. That's useful
 for turning real listening into test fixtures.
 
 Schema changes go in `backend/spotiplot/db/migrations/NNN_name.sql`. They are applied in order

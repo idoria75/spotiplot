@@ -1,5 +1,5 @@
-"""Fair shuffle. Step 1: a preview of the next picks for any context; nothing is sent to
-Spotify."""
+"""Fair shuffle: what the feeder is doing now (live), and a preview of the next picks for
+any context (nothing is sent to Spotify)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from spotiplot.api import get_ctx
 from spotiplot.context import AppContext
 from spotiplot.db import shuffle as db
 from spotiplot.shuffle.engine import ShuffleRound, chances
+from spotiplot.timeutil import to_db
 
 router = APIRouter(prefix="/api/shuffle", tags=["shuffle"])
 
@@ -52,4 +53,52 @@ async def preview(
             }
             for i, c in enumerate(picks, start=1)
         ],
+    }
+
+
+UPCOMING_SIZE = 9  # shown after the pick waiting in Spotify's queue: 10 in all
+
+
+@router.get("/state")
+async def state(ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
+    m = ctx.monitor
+    feeder = m.shuffle
+    if feeder is None:
+        return {"state": "disabled", "reason": "SPOTIPLOT_FAIR_SHUFFLE is off", "error": None}
+    s = feeder.session
+    base: dict[str, Any] = {
+        "state": feeder.state,
+        "reason": feeder.reason,
+        "error": m.shuffle_error,
+        "context": None,
+        "session_id": None,
+        "started_at": None,
+        "now_playing": None,
+        "pending": None,
+        "upcoming": [],
+    }
+    if s is None:
+        return base
+
+    upcoming = [c.uri for c in feeder.upcoming(UPCOMING_SIZE)]
+    uris = [u for u in (s.current, s.pending, *upcoming) if u]
+    details = db.track_details(ctx.conn, uris)
+    counts = db.play_counts(ctx.conn, uris)
+
+    def track(uri: str | None) -> dict[str, Any] | None:
+        if uri is None:
+            return None
+        info = details.get(uri, {"name": uri, "artists": [], "album": ""})
+        return {"uri": uri, **info, "plays": counts.get(uri, 0)}
+
+    return {
+        **base,
+        "context": db.context(ctx.conn, s.context_uri) or {"uri": s.context_uri, "name": None},
+        "session_id": s.id,
+        "started_at": to_db(s.started_at),
+        "now_playing": {**track(s.current), "is_pick": s.playing_pick == s.current}
+        if s.current
+        else None,
+        "pending": track(s.pending),
+        "upcoming": [track(u) for u in upcoming],
     }

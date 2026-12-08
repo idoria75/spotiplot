@@ -156,6 +156,33 @@ export interface ShufflePreview {
   }[];
 }
 
+export interface ShuffleTrack {
+  uri: string;
+  name: string;
+  artists: ArtistRef[];
+  album: string;
+  /** All-time plays, from anywhere. */
+  plays: number;
+}
+
+/** GET /api/shuffle/state: what fair shuffle is doing now. */
+export interface ShuffleState {
+  /** on: feeding Spotify's queue; off: Spotify's regular shuffle is off (or Smart Shuffle);
+   * unsupported: shuffle is on, but in a context with no known songs; disabled: by setting. */
+  state: "on" | "off" | "unsupported" | "disabled";
+  reason: string | null;
+  /** Last problem talking to Spotify's queue (e.g. no Premium, no active device). */
+  error: string | null;
+  context: { uri: string; name: string | null; type?: ContextType; complete?: boolean } | null;
+  session_id: number | null;
+  started_at: string | null;
+  now_playing: (ShuffleTrack & { is_pick: boolean }) | null;
+  /** The one pick waiting in Spotify's queue. */
+  pending: ShuffleTrack | null;
+  /** What comes after it; redrawn on every reshuffle. */
+  upcoming: ShuffleTrack[];
+}
+
 export interface Status {
   configured: boolean;
   redirect_uri: string | null;

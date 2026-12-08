@@ -19,6 +19,9 @@ class Settings:
     timezone: str = "UTC"
     # Built frontend (frontend/dist). Unset: the copy packaged at spotiplot/static, if any.
     static_dir: Path | None = None
+    # Fair shuffle feeds Spotify's queue while regular shuffle is on. SPOTIPLOT_FAIR_SHUFFLE=off
+    # turns it off entirely (Spotify's own shuffle then works as usual).
+    fair_shuffle: bool = True
 
     @property
     def configured(self) -> bool:
@@ -49,4 +52,6 @@ class Settings:
             static_dir=Path(static_dir)
             if (static_dir := env.get("SPOTIPLOT_STATIC_DIR"))
             else None,
+            fair_shuffle=env.get("SPOTIPLOT_FAIR_SHUFFLE", "on").strip().lower()
+            not in ("off", "0", "false", "no"),
         )
