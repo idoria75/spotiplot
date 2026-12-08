@@ -133,7 +133,7 @@ async def test_tapped_song_checks_the_queue_and_does_not_double_queue(env):
     await listen(m, client, clock, SONGS[0], seconds=6)
     other = next(s for s in SONGS[1:] if s != client.queued[0])
     await listen(m, client, clock, other, seconds=6)
-    assert client.queue_calls == 1 and len(client.queued) == 1
+    assert client.queue_calls == 2 and len(client.queued) == 1  # read on each song start
     # Now the pick vanished from Spotify's queue: it is replaced.
     client.queue_items = []
     third = next(s for s in SONGS[1:] if s not in (other, client.queued[0]))

@@ -155,7 +155,7 @@ the skip penalty are postponed; tuning comes later.
 | Weighting | **Strong, based on the gap to the least-played song**: `weight = 1 / (1 + plays − min)²`. 1001 vs 1003 plays behaves like 1 vs 3 |
 | Repeats | **None until every song in the pool has come up**; then a new round starts |
 | Others' playlists | **Use the songs already heard from them** (partial pool) |
-| Your own queued songs | **They play after at most one pending pick.** Spotify's queue is first in, first out, and spotiplot never sends a second pick while one is still waiting |
+| Your own queued songs | **Queue freely; spotiplot doesn't interfere.** It remembers the last song it added and, each time a song starts, looks for it in Spotify's queue: still there, nothing is added; gone, the next pick is added. Your songs play after at most one pick (2026-12-08: replaces the narrower "pending pick of this session" check, which double-queued after a pause, a toggle or a restart) |
 | Tapping a song yourself | **The shuffle keeps going.** That song counts as used for this round and leaves the upcoming list. Only switching shuffle off and on again reshuffles |
 | Step 1 view | **A new Shuffle page for the playlist, Liked Songs or album playing now** (no picker; revised 2026-12-08) |
 
@@ -263,7 +263,7 @@ If (1) fails with shuffle on, stop and rethink before going further.
     - A song from outside the pool started (one you queued yourself): nothing is queued until a pick is no longer pending.
   - **Ends** when shuffle turns off or to smart, the context changes, or there has been no playback for 30 minutes.
     The pending pick can't be removed from Spotify, so it is marked `stale` and plays once.
-  - The rule "never send a second pick while one is pending" is checked by looking for the pending URI in `GET /me/player/queue`.
+  - The rule "never send a second pick while one is waiting" is checked on every song start by looking for the last song spotiplot added in `GET /me/player/queue` (the listing mixes your songs with the playlist's upcoming ones, so "queue empty" can't be detected). The last added song outlives sessions and restarts.
 - `monitor/service.py`: call the feeder after `tracker.observe()` in `tick()`. Pass the feeder's
   pending-pick URI and session to `repo.record_play` (`source`, `session_id`). Errors such as 429,
   403 (not Premium) or 404 (no device) are logged on the status page and never stop the monitor.

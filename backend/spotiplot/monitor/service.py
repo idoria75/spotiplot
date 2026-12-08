@@ -94,7 +94,7 @@ class MonitorService:
         if settings.fair_shuffle:
             leftover = shuffle_db.end_open_sessions(conn, now())
             self.shuffle = FairShuffleFeeder(
-                lambda uri: shuffle_db.pool(self.conn, uri), leftover=leftover
+                lambda uri: shuffle_db.pool(self.conn, uri), last_added=leftover
             )
 
         self.state: MonitorState = "starting"
@@ -365,7 +365,7 @@ class MonitorService:
 
     async def _enqueue(self, event: Enqueue, now: datetime) -> None:
         assert self.shuffle is not None
-        if event.already_queued:  # a leftover still waiting in Spotify's queue: just record it
+        if event.already_queued:  # added earlier, still in Spotify's queue: just record it
             if event.session.id is not None:
                 shuffle_db.add_pick(self.conn, event.session.id, event.uri, now)
             log.info("Fair shuffle: kept %s, still in Spotify's queue", event.uri)
