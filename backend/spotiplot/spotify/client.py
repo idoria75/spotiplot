@@ -44,7 +44,16 @@ class SpotifyClient:
         self.max_retries = max_retries
         self.sleep = sleep
 
-    async def request(self, method: str, path: str, *, params: dict[str, Any] | None = None) -> Any:
+    async def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        expect_json: bool = True,
+    ) -> Any:
+        """The JSON body of a successful response (None if empty, or if expect_json is False:
+        some write endpoints answer 200 with a body that isn't JSON)."""
         refreshed = False
         attempt = 0
         while True:
@@ -78,7 +87,7 @@ class SpotifyClient:
                 continue
             if status >= 400:
                 raise SpotifyAPIError(status, _error_message(resp))
-            if status == 204 or not resp.content:
+            if status == 204 or not resp.content or not expect_json:
                 return None
             return resp.json()
 
@@ -95,7 +104,8 @@ class SpotifyClient:
 
     async def add_to_queue(self, uri: str) -> None:
         """Append a track to the end of the user's queue (Premium only)."""
-        await self.request("POST", "/me/player/queue", params={"uri": uri})
+        # Answers 200 with a non-JSON body.
+        await self.request("POST", "/me/player/queue", params={"uri": uri}, expect_json=False)
 
     async def recently_played(
         self, *, after_ms: int | None = None, limit: int = 50

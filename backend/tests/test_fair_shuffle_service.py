@@ -177,3 +177,28 @@ async def test_sessions_left_open_by_a_restart_are_closed(tmp_path):
     (session,) = rows(conn, "SELECT end_reason FROM shuffle_sessions")
     assert session["end_reason"] == "restart"
     conn.close()
+
+
+async def test_unexpected_enqueue_error_still_records_the_session(env):
+    m, client, clock, conn = env
+    client.fail_enqueue = ValueError("Expecting value: line 1 column 1 (char 0)")
+    await listen(m, client, clock, SONGS[0], seconds=3)
+    assert "Expecting value" in m.shuffle_error
+    assert len(rows(conn, "SELECT * FROM shuffle_sessions")) == 1
+    assert m.state == "running"
+
+
+async def test_queue_check_failure_keeps_the_poll_s_other_events(env):
+    m, client, clock, conn = env
+    await listen(m, client, clock, SONGS[0], seconds=3)
+    pick = client.queued[0]
+
+    async def broken_queue():
+        raise RuntimeError("queue down")
+
+    client.queue = broken_queue
+    other = next(s for s in SONGS[1:] if s != pick)
+    await listen(m, client, clock, other, seconds=3)
+    assert m.shuffle_error == "queue down"
+    assert m.shuffle.needs_queue_check  # tried again next poll
+    assert m.shuffle.session.current == other

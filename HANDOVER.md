@@ -177,7 +177,7 @@ Still to do for Stage 2:
 Redesigned with the owner on 2026-12-08 (see `SPOTIPLOT_PLAN.md` §3): Spotify's own regular-shuffle switch turns fair shuffle on and off, and each switch-on reshuffles.
 
 1. **Step 1 (done):** the engine, `GET /api/shuffle/preview` and the preview on the Shuffle page (for the playlist playing now; no picker, owner's request).
-2. **Step 2 (written, untested against Spotify):** `shuffle/feeder.py`, its wiring in `monitor/service.py` (`_feed_shuffle`), `GET /api/shuffle/state`, live mode on the Shuffle page, migration 005, `SPOTIPLOT_FAIR_SHUFFLE` (default on). First real run, with `SPOTIPLOT_RECORD_DIR` on, answers the spike questions:
+2. **Step 2 (first real run 2026-12-08: picks are queued and play next):** `shuffle/feeder.py`, its wiring in `monitor/service.py` (`_feed_shuffle`), `GET /api/shuffle/state`, live mode on the Shuffle page, migration 005, `SPOTIPLOT_FAIR_SHUFFLE` (default on). First real run, with `SPOTIPLOT_RECORD_DIR` on, answers the spike questions:
    - Does the queued pick play next with shuffle on? (Logs: `Fair shuffle: queued …`, then `PLAY (fair shuffle)`.)
    - What context does the player report while a queued song plays? The feeder assumes it may be null or different and tolerates that for its own picks and for songs outside the playlist.
    - `queue-*.jsonl` recordings: the shape of `GET /me/player/queue`.
@@ -188,6 +188,7 @@ Redesigned with the owner on 2026-12-08 (see `SPOTIPLOT_PLAN.md` §3): Spotify's
 - **Track relinking.** A playlist can hold one URI while the player reports another for the same song (market relinking; `linked_from` was removed from the API). Coverage would then show the song as never played. Watch for this in real data.
 - **Others' playlists** are stored as *observed* contexts (`contexts.complete = 0`, migration 003): name, owner and item count from `GET /playlists/{id}`, refreshed daily, created as soon as a play lands in them (the monitor wakes the sync). Spotify won't list their items, so their songs are those played or skipped in them, and coverage is heard / Spotify's count. Spotify's own editorial/algorithmic playlists 404 even for metadata and show as "Unavailable playlist". They can't be a Stage 3 shuffle pool. Not yet checked against the real API.
 
+- **`POST /me/player/queue` answers 200 with a non-JSON body** (seen 2026-12-08). `SpotifyClient.request(expect_json=False)` skips parsing it; parsing it raised after the song was already queued.
 - **Up to 50 missed plays.** The backfill can only recover 50 plays per outage, and has no skip information for them.
 - **Long outages.** If an outage lasts long enough for the open track to end unseen, it is closed when polling resumes and credited with up to its remaining time, so it most likely counts as a play.
 - **Restarts drop partial tracks.** The open track lives in memory, so a restart drops it unless it already counts as a play.

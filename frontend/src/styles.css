@@ -494,24 +494,40 @@ select {
   flex: none;
 }
 
-/* Live fair shuffle: on marker, and the now / next rows. */
-.live-on {
+/* Live fair shuffle: "On" status pill, a now-playing row like the Playlists page, and the
+   queued song's tag. */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--accent);
-  font-size: 0.8em;
-  font-weight: 600;
-  margin-left: 4px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
 }
-.live-note {
-  color: var(--accent);
-  font-weight: 600;
+.shuffle-table .col-pos {
+  width: 40px;
 }
-tr.live-now td,
-tr.live-next td {
-  font-weight: 600;
+.shuffle-table .col-plays {
+  width: 64px;
 }
-tr.live-next td:first-child {
+.shuffle-table td {
+  vertical-align: middle;
+}
+.shuffle-table tr.playing-row td {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  border-bottom: 2px solid var(--accent);
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.shuffle-table tr.playing-row td:first-child {
   box-shadow: inset 4px 0 0 var(--accent);
-  padding-left: 12px;
+}
+.queued-tag {
+  margin-top: 2px;
+  color: var(--accent);
 }
 
 /* Distribution row on the Shuffle page: bar then count. */

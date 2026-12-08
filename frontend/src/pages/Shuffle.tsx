@@ -28,74 +28,85 @@ function LivePanel({ live }: { live: ShuffleState }) {
   const coverage = useApi<Coverage>(uri ? `/api/contexts/${encodeURIComponent(uri)}/coverage` : null, {
     limit: 1,
   });
-  const rows: { label: string; track: ShuffleTrack; note?: string; className?: string }[] = [];
-  if (live.now_playing) {
-    rows.push({
-      label: "Now",
-      track: live.now_playing,
-      note: live.now_playing.is_pick ? "fair pick" : undefined,
-      className: "live-now",
-    });
-  }
-  if (live.pending) rows.push({ label: "▶ Next", track: live.pending, note: "queued in Spotify", className: "live-next" });
-  live.upcoming.forEach((t, i) => rows.push({ label: String(i + 2), track: t }));
+  const next = [live.pending, ...live.upcoming].filter((t): t is ShuffleTrack => t !== null);
+  const now = live.now_playing;
 
   return (
     <>
       <Card
         className="shuffle-card"
-        title={
-          <>
-            Fair shuffle <span className="live-on">● On</span>
-            {live.context?.name ? ` · ${live.context.name}` : ""}
-          </>
+        title={live.context?.name ? `Fair shuffle · ${live.context.name}` : "Fair shuffle"}
+        subtitle="Turn Spotify's shuffle off to stop, and on again to reshuffle. Only the next song is in Spotify's queue; the rest are picked as you go."
+        actions={
+          <span className="status-pill" title="Spotify's regular shuffle is on in this playlist">
+            <span aria-hidden="true">●</span> On
+          </span>
         }
-        subtitle="Turn Spotify's shuffle off to stop, and on again to reshuffle. Only the next song is in Spotify's queue; the rest are picked as you go and redrawn on each reshuffle."
       >
         {live.error && (
           <p className="notice error" role="alert">
             <span aria-hidden="true">⚠</span> {live.error}
           </p>
         )}
-        <TrackTable rows={rows} />
+        <div className="table-scroll">
+          <table className="responsive shuffle-table">
+            <thead>
+              <tr>
+                <th className="col-pos">#</th>
+                <th>Song</th>
+                <th>Artist</th>
+                <th className="num col-plays">Plays</th>
+              </tr>
+            </thead>
+            <tbody>
+              {now && (
+                <tr className="playing-row">
+                  <td data-label="#" className="col-pos" />
+                  <td data-label="Song">
+                    <div className="now-playing-badge small">
+                      <span aria-hidden="true">▶</span> Now playing
+                      {now.is_pick && <span className="muted ellipsis"> · fair pick</span>}
+                    </div>
+                    <SongCell track={now} />
+                  </td>
+                  <td data-label="Artist">{artistNames(now.artists)}</td>
+                  <td data-label="Plays" className="num">
+                    {fmtCount(now.plays)}
+                  </td>
+                </tr>
+              )}
+              {next.map((t, i) => (
+                <tr key={`${i}-${t.uri}`}>
+                  <td data-label="#" className="col-pos muted">
+                    {i + 1}
+                  </td>
+                  <td data-label="Song">
+                    <SongCell track={t} />
+                    {i === 0 && live.pending && <div className="queued-tag small">In Spotify's queue</div>}
+                  </td>
+                  <td data-label="Artist">{artistNames(t.artists)}</td>
+                  <td data-label="Plays" className="num">
+                    {fmtCount(t.plays)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </Card>
       {coverage.data?.uri === uri && coverage.data.distribution.length > 0 && <Distribution data={coverage.data} />}
     </>
   );
 }
 
-function TrackTable({ rows }: { rows: { label: string; track: ShuffleTrack; note?: string; className?: string }[] }) {
+/** Song name linking to Spotify, with the album underneath unless it's just the song's name again
+ * (singles). */
+function SongCell({ track }: { track: ShuffleTrack }) {
   return (
-    <div className="table-scroll">
-      <table className="responsive">
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>Song</th>
-            <th>Artist</th>
-            <th className="num">Plays</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={`${r.label}-${r.track.uri}`} className={r.className}>
-              <td data-label="#">{r.label}</td>
-              <td data-label="Song">
-                <SpotifyLink uri={r.track.uri}>{r.track.name}</SpotifyLink>
-                <div className="small muted">
-                  {r.track.album}
-                  {r.note && <span className="live-note"> · {r.note}</span>}
-                </div>
-              </td>
-              <td data-label="Artist">{artistNames(r.track.artists)}</td>
-              <td data-label="Plays" className="num">
-                {fmtCount(r.track.plays)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <>
+      <SpotifyLink uri={track.uri}>{track.name}</SpotifyLink>
+      {track.album && track.album !== track.name && <div className="small muted">{track.album}</div>}
+    </>
   );
 }
 
@@ -161,7 +172,7 @@ function PreviewPanel({ live, liveError }: { live: ShuffleState | undefined; liv
               {!p.context.complete && " · only the songs heard from this playlist so far"}
             </p>
             <div className={`table-scroll ${preview.loading ? "refreshing" : ""}`}>
-              <table className="responsive">
+              <table className="responsive shuffle-table">
                 <thead>
                   <tr>
                     <th className="num">#</th>
@@ -180,8 +191,7 @@ function PreviewPanel({ live, liveError }: { live: ShuffleState | undefined; liv
                         {i.position}
                       </td>
                       <td data-label="Song">
-                        <SpotifyLink uri={i.uri}>{i.name}</SpotifyLink>
-                        <div className="small muted">{i.album}</div>
+                        <SongCell track={i} />
                       </td>
                       <td data-label="Artist">{artistNames(i.artists)}</td>
                       <td data-label="Plays" className="num">

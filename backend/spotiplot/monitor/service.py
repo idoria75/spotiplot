@@ -333,22 +333,33 @@ class MonitorService:
         assert self.shuffle is not None
         try:
             events = self.shuffle.observe(snap, now)
-            if self.shuffle.needs_queue_check:
+        except Exception as e:
+            self._shuffle_failed(e)
+            return
+        if self.shuffle.needs_queue_check:
+            try:
                 data = await self.client.queue()
                 self._record_raw(data, "queue")
                 items = data.get("queue") if isinstance(data, dict) else None
                 uris = [i.get("uri") for i in items or [] if isinstance(i, dict)]
                 events += self.shuffle.queue_seen([u for u in uris if isinstance(u, str)])
-            for event in events:
+            except Exception as e:  # stays needed: checked again next poll
+                self._shuffle_failed(e)
+        # One failing event mustn't drop the others (e.g. the record of a queued pick).
+        for event in events:
+            try:
                 if isinstance(event, Enqueue):
                     await self._enqueue(event, now)
                 else:
                     self._record_shuffle_event(event, now)
-        except Exception as e:
-            error = str(e) or repr(e)
-            if error != self.shuffle_error:
-                log.warning("Fair shuffle: %r", e)
-            self.shuffle_error = error
+            except Exception as e:
+                self._shuffle_failed(e)
+
+    def _shuffle_failed(self, e: Exception) -> None:
+        error = str(e) or repr(e)
+        if error != self.shuffle_error:  # it may repeat every poll: log it once
+            log.warning("Fair shuffle: %r", e)
+        self.shuffle_error = error
 
     async def _enqueue(self, event: Enqueue, now: datetime) -> None:
         assert self.shuffle is not None

@@ -283,3 +283,11 @@ async def test_library_endpoints_use_new_paths_and_offset_paging(client, router)
         {},
         {"limit": "50", "offset": "50"},
     ]
+
+
+async def test_add_to_queue_accepts_a_non_json_body(client, router):
+    # Spotify answers POST /me/player/queue with 200 and a body that isn't JSON.
+    router.add("POST", "https://api.spotify.com/v1/me/player/queue", httpx.Response(200, text="ok"))
+    assert await client.add_to_queue("spotify:track:x") is None
+    (call,) = router.calls
+    assert call.url.params["uri"] == "spotify:track:x"
