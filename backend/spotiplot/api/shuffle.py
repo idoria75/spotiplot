@@ -83,6 +83,17 @@ async def state(ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
     upcoming = [c.uri for c in feeder.upcoming(UPCOMING_SIZE)]
     uris = [u for u in (s.current, s.pending, *upcoming) if u]
     details = db.track_details(ctx.conn, uris)
+    # A song is stored when its play is recorded (at its end) or by the library sync, so the
+    # one playing now may be unknown yet (e.g. from a playlist that isn't synced): its title
+    # comes from the live player then, as on Overview.
+    pending = m.tracker.pending
+    if s.current and s.current not in details and pending and pending.track.uri == s.current:
+        info = pending.track
+        details[s.current] = {
+            "name": info.title,
+            "artists": [{"name": a.name, "uri": a.uri} for a in info.artists],
+            "album": info.album,
+        }
     counts = db.play_counts(ctx.conn, uris)
 
     def track(uri: str | None) -> dict[str, Any] | None:

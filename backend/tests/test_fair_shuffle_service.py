@@ -241,3 +241,26 @@ async def test_queue_check_failure_keeps_the_poll_s_other_events(env):
     assert m.shuffle_error == "queue down"
     assert m.shuffle.needs_queue_check  # tried again next poll
     assert m.shuffle.session.current == other
+
+
+async def test_state_names_a_song_not_stored_yet_from_the_live_player(env):
+    # A song outside the synced list (e.g. added after the last sync) has no tracks row until
+    # its play is recorded; /api/shuffle/state must still show its title, not its uri.
+    from types import SimpleNamespace
+
+    from spotiplot.api.shuffle import state
+
+    m, client, clock, conn = env
+    fresh = "spotify:track:fresh"
+    for ms in (0, 3000):
+        client.player_results.append(
+            player(fresh, ms, shuffle=True, context_uri=PLAYLIST, title="Fresh Song")
+        )
+        await m.tick()
+        clock.advance(3)
+    assert m.shuffle.state == "on"
+    assert not rows(conn, f"SELECT uri FROM tracks WHERE uri = '{fresh}'")
+    now = (await state(SimpleNamespace(monitor=m, conn=conn)))["now_playing"]
+    assert now["uri"] == fresh and now["name"] == "Fresh Song"
+    assert now["artists"] == [{"name": "Artist", "uri": "spotify:artist:ar"}]
+    assert now["album"] == "Album" and now["plays"] == 0
