@@ -177,30 +177,48 @@ code {
   .topbar {
     padding: 10px 16px;
   }
+  /* Seven equal slots that always fit the screen: labels shrink and clip instead of pushing
+     the bar past the edge. */
   .nav {
     position: fixed;
     left: 0;
     right: 0;
     bottom: 0;
-    justify-content: space-around;
-    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    gap: 2px;
+    padding: 4px max(4px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom))
+      max(4px, env(safe-area-inset-left));
     background: var(--surface);
     border-top: 1px solid var(--border);
   }
   .nav a {
+    flex: 1 1 0;
+    min-width: 0;
     flex-direction: column;
     gap: 0;
-    padding: 4px 8px;
+    padding: 4px 2px;
     border-radius: 10px;
-    font-size: 11px;
+    font-size: 10px;
+    line-height: 1.3;
   }
   .nav-icon {
     display: block;
-    font-size: 18px;
-    line-height: 1.2;
+    width: 22px;
+    height: 22px;
+    margin-bottom: 2px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .nav-label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .content {
-    padding: 12px 12px 96px;
+    padding: 12px 12px calc(80px + env(safe-area-inset-bottom));
   }
 }
 
@@ -238,6 +256,24 @@ code {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
+}
+/* Phone: two columns. With an odd number of tiles (3 or more), the last three share one row
+   instead of leaving the last tile alone beside an empty slot. */
+@media (max-width: 720px) {
+  .tiles {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .tiles > * {
+    grid-column: span 3;
+    padding: 12px 14px;
+  }
+  .tiles:has(> :last-child:nth-child(2n + 3)) > :nth-last-child(-n + 3) {
+    grid-column: span 2;
+  }
+  .tiles:has(> :last-child:nth-child(2n + 3)) > :nth-last-child(-n + 3) .tile-value {
+    font-size: 22px;
+  }
 }
 .tile {
   background: var(--surface);
@@ -317,6 +353,9 @@ code {
 .segmented button:hover {
   color: var(--text);
 }
+.seg-short {
+  display: none;
+}
 .segmented button.on {
   background: var(--surface);
   color: var(--accent);
@@ -324,8 +363,30 @@ code {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
 }
 
+/* Phone: the date presets fill one row of equal buttons with short labels ("7D", "1Y"),
+   instead of wrapping into a two-row pill. */
+@media (max-width: 720px) {
+  .filters > .segmented {
+    display: flex;
+    flex-wrap: nowrap;
+    width: 100%;
+  }
+  .filters > .segmented button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 6px 4px;
+  }
+  .seg-long {
+    display: none;
+  }
+  .seg-short {
+    display: inline;
+  }
+}
+
 .custom-range {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -494,6 +555,113 @@ select {
   flex: none;
 }
 
+/* Fair shuffle's now-playing strip, above the list of what comes next: a light green tint
+   and hairline, the equalizer, and the % heard meter from Overview. */
+.np-strip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 14px;
+  margin-bottom: 12px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.np-strip-label {
+  color: var(--accent);
+  font-weight: 600;
+}
+.np-strip-label .muted {
+  font-weight: 400;
+}
+.np-strip .np-title {
+  font-size: 16px;
+}
+@media (max-width: 720px) {
+  /* Phone: the meter gets its own full-width line under the song. */
+  .np-strip {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 12px;
+  }
+  .np-strip .np-share {
+    grid-column: 2;
+    width: auto;
+    margin-top: 6px;
+    text-align: left;
+  }
+}
+
+/* Equalizer: four bars that bounce while a song plays. Each bar shows the logo's colours
+   bottom-up (green, yellow, red), so taller bars reach the warm colours like a level meter. */
+.eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  width: 22px;
+  height: 20px;
+}
+.eq span {
+  flex: 1;
+  height: 40%;
+  border-radius: 1px;
+  background: linear-gradient(
+      to top,
+      var(--vu-green) 0 11px,
+      var(--vu-yellow) 11px 16px,
+      var(--vu-red) 16px 20px
+    )
+    bottom / 100% 20px no-repeat;
+  animation: eq-bounce 0.9s ease-in-out infinite alternate;
+}
+.eq span:nth-child(1) {
+  animation-delay: -0.2s;
+}
+.eq span:nth-child(2) {
+  animation-delay: -0.65s;
+  animation-duration: 0.7s;
+}
+.eq span:nth-child(3) {
+  animation-delay: -0.4s;
+  animation-duration: 1.1s;
+}
+.eq span:nth-child(4) {
+  animation-delay: -0.9s;
+  animation-duration: 0.8s;
+}
+@keyframes eq-bounce {
+  from {
+    height: 20%;
+  }
+  to {
+    height: 100%;
+  }
+}
+/* Paused, or reduced motion: still bars at different heights. */
+.eq.paused span {
+  animation: none;
+}
+.eq.paused span:nth-child(odd) {
+  height: 25%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .eq span {
+    animation: none;
+  }
+  .eq span:nth-child(1) {
+    height: 55%;
+  }
+  .eq span:nth-child(2) {
+    height: 90%;
+  }
+  .eq span:nth-child(3) {
+    height: 70%;
+  }
+  .eq span:nth-child(4) {
+    height: 40%;
+  }
+}
+
 /* Live fair shuffle: "On" status pill, a now-playing row like the Playlists page, and the
    queued song's tag. */
 .status-pill {
@@ -516,21 +684,53 @@ select {
 .shuffle-table td {
   vertical-align: middle;
 }
-.shuffle-table tr.playing-row td {
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
-  border-bottom: 2px solid var(--accent);
-  padding-top: 10px;
-  padding-bottom: 10px;
-}
-.shuffle-table tr.playing-row td:first-child {
-  box-shadow: inset 4px 0 0 var(--accent);
-}
 .queued-tag {
   margin-top: 2px;
   color: var(--accent);
 }
+@media (max-width: 720px) {
+  table.responsive.shuffle-table tr {
+    grid-template-columns: 1.6em minmax(0, 1fr) auto auto;
+    gap: 0 10px;
+    align-items: center;
+  }
+  table.responsive.shuffle-table td {
+    overflow-wrap: anywhere;
+  }
+  table.responsive.shuffle-table td[data-label="#"] {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: start;
+    width: auto;
+    text-align: right;
+  }
+  table.responsive.shuffle-table td[data-label="Song"] {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  table.responsive.shuffle-table td[data-label="Artist"] {
+    grid-column: 2;
+    grid-row: 2;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  table.responsive.shuffle-table td[data-label="Song"]::before,
+  table.responsive.shuffle-table td[data-label="Artist"]::before {
+    content: none;
+  }
+  table.responsive.shuffle-table td[data-label="Plays"],
+  table.responsive.shuffle-table td[data-label="Chance first"] {
+    grid-row: 1 / span 2;
+    text-align: right;
+  }
+}
 
-/* Distribution row on the Shuffle page: bar then count. */
+/* Distribution row on the Shuffle page: bar then count. Two narrow columns, so it stays a
+   table on phones too. */
+.distribution-table th:first-child,
+.distribution-table td:first-child {
+  width: 56px;
+}
 .bar-row {
   display: flex;
   align-items: center;

@@ -46,6 +46,19 @@ export function useApi<T>(path: string | null, params: Params = {}, refreshMs?: 
 }
 
 const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+// Same breakpoint as the phone layout in styles.css.
+const narrowQuery = window.matchMedia("(max-width: 720px)");
+
+/** True on phone-sized screens, so charts can use fewer labels and a smaller legend. */
+export function useNarrow(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      narrowQuery.addEventListener("change", cb);
+      return () => narrowQuery.removeEventListener("change", cb);
+    },
+    () => narrowQuery.matches,
+  );
+}
 
 /** Follows the OS light/dark setting, so charts can switch their own palette. */
 export function useDarkMode(): boolean {

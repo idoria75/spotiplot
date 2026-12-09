@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import {
   ApiError,
   type Coverage,
@@ -6,9 +7,20 @@ import {
   type ShuffleTrack,
   type Status,
 } from "../api";
-import { Card, Empty, ErrorNote, SpotifyLink } from "../components/ui";
+import { Card, Empty, Equalizer, ErrorNote, SpotifyLink, VuMeter } from "../components/ui";
 import { artistNames, fmtCount, fmtPercent } from "../format";
 import { useApi } from "../hooks";
+
+/** Calls `reload` when `key` changes (not on first render). The play counts only change when the
+ * song playing does, so the "Plays in this list" chart is re-read then and not on a timer. */
+function useReloadOnChange(key: string | null | undefined, reload: () => void) {
+  const last = useRef(key);
+  useEffect(() => {
+    if (last.current === key) return;
+    last.current = key;
+    reload();
+  }, [key, reload]);
+}
 
 export function ShufflePage() {
   const live = useApi<ShuffleState>("/api/shuffle/state", {}, 5_000);
@@ -28,6 +40,7 @@ function LivePanel({ live }: { live: ShuffleState }) {
   const coverage = useApi<Coverage>(uri ? `/api/contexts/${encodeURIComponent(uri)}/coverage` : null, {
     limit: 1,
   });
+  useReloadOnChange(live.now_playing?.uri, coverage.reload);
   const next = [live.pending, ...live.upcoming].filter((t): t is ShuffleTrack => t !== null);
   const now = live.now_playing;
 
@@ -48,6 +61,7 @@ function LivePanel({ live }: { live: ShuffleState }) {
             <span aria-hidden="true">⚠</span> {live.error}
           </p>
         )}
+        {now && <NowPlayingStrip track={now} />}
         <div className="table-scroll">
           <table className="responsive shuffle-table">
             <thead>
@@ -59,22 +73,6 @@ function LivePanel({ live }: { live: ShuffleState }) {
               </tr>
             </thead>
             <tbody>
-              {now && (
-                <tr className="playing-row">
-                  <td data-label="#" className="col-pos" />
-                  <td data-label="Song">
-                    <div className="now-playing-badge small">
-                      <span aria-hidden="true">▶</span> Now playing
-                      {now.is_pick && <span className="muted ellipsis"> · fair pick</span>}
-                    </div>
-                    <SongCell track={now} />
-                  </td>
-                  <td data-label="Artist">{artistNames(now.artists)}</td>
-                  <td data-label="Plays" className="num">
-                    {fmtCount(now.plays)}
-                  </td>
-                </tr>
-              )}
               {next.map((t, i) => (
                 <tr key={`${i}-${t.uri}`}>
                   <td data-label="#" className="col-pos muted">
@@ -96,6 +94,45 @@ function LivePanel({ live }: { live: ShuffleState }) {
       </Card>
       {coverage.data?.uri === uri && coverage.data.distribution.length > 0 && <Distribution data={coverage.data} />}
     </>
+  );
+}
+
+/** The song playing now, above the list of what comes next: equalizer, song, and how much of it
+ * has been heard (the same meter as on Overview). */
+function NowPlayingStrip({ track }: { track: ShuffleTrack & { is_pick: boolean } }) {
+  // The monitor's snapshot carries progress and paused state; use it only once it has caught up
+  // with the song fair shuffle reports.
+  const status = useApi<Status>("/api/status", {}, 5_000);
+  const snap = status.data?.monitor.now_playing;
+  const np = snap?.uri === track.uri ? snap : undefined;
+  const playing = np?.is_playing ?? true;
+  const share = np?.duration_ms ? Math.min(1, np.played_ms / np.duration_ms) : 0;
+  const meta = [artistNames(track.artists), track.album && track.album !== track.name ? track.album : null]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <section className="np-strip" aria-label="Now playing">
+      <Equalizer playing={playing} />
+      <div className="np-strip-text">
+        <div className="np-strip-label small">
+          {playing ? "Now playing" : "Paused"}
+          {track.is_pick && <span className="muted"> · fair pick</span>}
+        </div>
+        <div className="np-title ellipsis">
+          <SpotifyLink uri={track.uri}>{track.name}</SpotifyLink>
+        </div>
+        <div className="small muted ellipsis">
+          {meta} · {fmtCount(track.plays)} {track.plays === 1 ? "play" : "plays"}
+        </div>
+      </div>
+      {np && (
+        <div className="np-share" title="Share heard so far; more than 50% counts as a play">
+          <VuMeter share={share} />
+          <div className="small muted">{fmtPercent(share)} heard</div>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -122,6 +159,7 @@ function PreviewPanel({ live, liveError }: { live: ShuffleState | undefined; liv
   const coverage = useApi<Coverage>(uri ? `/api/contexts/${encodeURIComponent(uri)}/coverage` : null, {
     limit: 1,
   });
+  useReloadOnChange(nowPlaying?.uri, coverage.reload);
   // The preview of a previous playlist stays in `data` while the new one loads: don't show it.
   const p = preview.data?.context.uri === uri ? preview.data : undefined;
   const unknown = preview.error instanceof ApiError && preview.error.status === 404;
@@ -224,7 +262,7 @@ function Distribution({ data }: { data: Coverage }) {
   const max = Math.max(1, ...data.distribution.map((d) => d.tracks));
   return (
     <Card title="Plays in this list" subtitle="Songs by number of plays. Fair shuffle pulls from the left.">
-      <table className="responsive">
+      <table className="distribution-table">
         <thead>
           <tr>
             <th className="num">Plays</th>

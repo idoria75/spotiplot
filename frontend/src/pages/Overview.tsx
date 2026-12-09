@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Overview as OverviewData, Status, Top, TopBy } from "../api";
-import { Card, Empty, ErrorNote, FilterBar, Segmented, SpotifyLink, StatTile } from "../components/ui";
+import { Card, Empty, ErrorNote, FilterBar, Segmented, SpotifyLink, StatTile, VuMeter } from "../components/ui";
 import { artistNames, fmtCount, fmtDate, fmtDuration, fmtPercent } from "../format";
 import { useApi } from "../hooks";
 import { useRange } from "../range";
@@ -60,22 +60,6 @@ function NowPlaying() {
         <div className="small muted">{fmtPercent(share)} heard</div>
       </div>
     </section>
-  );
-}
-
-const VU_SEGMENTS = 20;
-
-/** Segmented meter in the logo's style. The gap before segment 11 marks 50% (a play). */
-function VuMeter({ share }: { share: number }) {
-  const lit = Math.round(share * VU_SEGMENTS);
-  return (
-    <div className="vu" aria-hidden="true">
-      {Array.from({ length: VU_SEGMENTS }, (_, i) => {
-        const tone = i < 12 ? "g" : i < 17 ? "y" : "r";
-        const cls = ["vu-seg", tone, i < lit ? "on" : "", i === VU_SEGMENTS / 2 ? "threshold" : ""];
-        return <span key={i} className={cls.join(" ")} />;
-      })}
-    </div>
   );
 }
 

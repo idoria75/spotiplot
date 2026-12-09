@@ -11,7 +11,7 @@ import {
 import { axisDefaults, Chart, useTokens, type EChartsOption } from "../components/Chart";
 import { Card, Empty, ErrorNote, Segmented, SpotifyLink, StatTile, TableView } from "../components/ui";
 import { artistNames, fmtCount, fmtDate, fmtDateTime, fmtPercent, fmtRelative } from "../format";
-import { useApi, type ApiState } from "../hooks";
+import { useApi, useNarrow, type ApiState } from "../hooks";
 
 const TYPE_LABEL: Record<ContextType, string> = {
   playlist: "Playlist",
@@ -384,6 +384,7 @@ function DistributionCard({
   onSelect: (r: PlayRange | null) => void;
 }) {
   const t = useTokens();
+  const narrow = useNarrow();
   const buckets = useMemo(() => makeBuckets(coverage.distribution, Number(groupBy)), [coverage, groupBy]);
 
   function toggle(b: Bucket) {
@@ -421,7 +422,8 @@ function DistributionCard({
           cursor: "pointer",
           itemStyle: { color: t.series[0], borderRadius: [4, 4, 0, 0] },
           emphasis: { itemStyle: { opacity: 0.85 } },
-          label: { show: true, position: "top", color: t.textMuted, fontSize: 11, formatter: (p: { value: number }) => (p.value ? fmtCount(p.value) : "") },
+          // On a phone, numbers over many thin bars overlap: the tooltip and table view carry them.
+          label: { show: !narrow || buckets.length <= 10, position: "top", color: t.textMuted, fontSize: 11, formatter: (p: { value: number }) => (p.value ? fmtCount(p.value) : "") },
           // With a selection, the other bars recede.
           data: buckets.map((b) => ({
             value: b.tracks,
@@ -430,7 +432,7 @@ function DistributionCard({
         },
       ],
     };
-  }, [buckets, selected, t]);
+  }, [buckets, selected, t, narrow]);
 
   return (
     <Card

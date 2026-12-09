@@ -39,7 +39,8 @@ export function StatTile({ label, value, note }: { label: string; value: ReactNo
 /** A small segmented control (tabs within a card). */
 export function Segmented<T extends string>({ value, options, onChange, label }: {
   value: T;
-  options: { id: T; label: string }[];
+  /** `short`: shown instead of `label` on phones, so every option fits on one line. */
+  options: { id: T; label: string; short?: string }[];
   onChange: (v: T) => void;
   label: string;
 }) {
@@ -52,9 +53,17 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
           role="radio"
           aria-checked={o.id === value}
           className={o.id === value ? "on" : ""}
+          aria-label={o.short ? o.label : undefined}
           onClick={() => onChange(o.id)}
         >
-          {o.label}
+          {o.short ? (
+            <>
+              <span className="seg-long">{o.label}</span>
+              <span className="seg-short">{o.short}</span>
+            </>
+          ) : (
+            o.label
+          )}
         </button>
       ))}
     </div>
@@ -70,7 +79,7 @@ export function FilterBar() {
       <Segmented
         label="Date range preset"
         value={range.preset}
-        options={[...PRESETS.map((p) => ({ id: p.id, label: p.label })), { id: "custom", label: "Custom" }]}
+        options={[...PRESETS.map((p) => ({ id: p.id, label: p.label, short: p.short })), { id: "custom", label: "Custom" }]}
         onChange={(id) => {
           if (id === "custom") setRange({ ...range, preset: "custom" });
           else setRange(presetRange(id));
@@ -135,5 +144,34 @@ export function SpotifyLink({ uri, children }: { uri: string | null | undefined;
     <a href={url} target="_blank" rel="noreferrer noopener">
       {children}
     </a>
+  );
+}
+
+const VU_SEGMENTS = 20;
+
+/** Segmented meter in the logo's style. The gap before segment 11 marks 50% (a play). */
+export function VuMeter({ share }: { share: number }) {
+  const lit = Math.round(share * VU_SEGMENTS);
+  return (
+    <div className="vu" aria-hidden="true">
+      {Array.from({ length: VU_SEGMENTS }, (_, i) => {
+        const tone = i < 12 ? "g" : i < 17 ? "y" : "r";
+        const cls = ["vu-seg", tone, i < lit ? "on" : "", i === VU_SEGMENTS / 2 ? "threshold" : ""];
+        return <span key={i} className={cls.join(" ")} />;
+      })}
+    </div>
+  );
+}
+
+/** Bouncing equalizer bars in the logo's colours (green, then yellow, then red at the top):
+ * marks the song playing now. Still while paused or when the system asks for reduced motion. */
+export function Equalizer({ playing }: { playing: boolean }) {
+  return (
+    <span className={`eq ${playing ? "" : "paused"}`} aria-hidden="true">
+      <span />
+      <span />
+      <span />
+      <span />
+    </span>
   );
 }

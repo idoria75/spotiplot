@@ -66,6 +66,7 @@ export function axisDefaults(t: Tokens) {
       axisLabel: label,
     },
     tooltip: {
+      confine: true,
       backgroundColor: t.surface,
       borderColor: t.dark ? "rgba(255,255,255,0.10)" : "rgba(11,11,11,0.10)",
       textStyle: { color: t.text, fontFamily: FONT, fontSize: 12 },

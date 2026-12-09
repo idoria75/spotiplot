@@ -3,12 +3,13 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from "re
 /** The date filter shared by every stats page: presets, or a custom from/to (local days). */
 export type Preset = "7d" | "30d" | "90d" | "365d" | "all" | "custom";
 
-export const PRESETS: { id: Exclude<Preset, "custom">; label: string; days: number | null }[] = [
-  { id: "7d", label: "7 days", days: 7 },
-  { id: "30d", label: "30 days", days: 30 },
-  { id: "90d", label: "90 days", days: 90 },
-  { id: "365d", label: "12 months", days: 365 },
-  { id: "all", label: "All time", days: null },
+/** `short` labels are for phones, where all six options sit on one line. */
+export const PRESETS: { id: Exclude<Preset, "custom">; label: string; short: string; days: number | null }[] = [
+  { id: "7d", label: "7 days", short: "7D", days: 7 },
+  { id: "30d", label: "30 days", short: "30D", days: 30 },
+  { id: "90d", label: "90 days", short: "90D", days: 90 },
+  { id: "365d", label: "12 months", short: "1Y", days: 365 },
+  { id: "all", label: "All time", short: "All", days: null },
 ];
 
 export interface DateRange {

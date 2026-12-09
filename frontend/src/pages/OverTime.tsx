@@ -3,7 +3,7 @@ import type { Bucket, Heatmap, Timeline } from "../api";
 import { axisDefaults, Chart, esc, FONT, useTokens, type EChartsOption } from "../components/Chart";
 import { Card, Empty, ErrorNote, FilterBar, Segmented, TableView } from "../components/ui";
 import { fmtCount, fmtDay, fmtDuration } from "../format";
-import { useApi } from "../hooks";
+import { useApi, useNarrow } from "../hooks";
 import { rangeDays, useRange } from "../range";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -140,6 +140,7 @@ function HeatmapCard() {
   const { params } = useRange();
   const hm = useApi<Heatmap>("/api/stats/heatmap", params);
   const t = useTokens();
+  const narrow = useNarrow();
   const cells = hm.data?.cells ?? [];
   const max = Math.max(1, ...cells.map(minutes));
   const total = cells.reduce((s, c) => s + c.listening_ms, 0);
@@ -184,7 +185,7 @@ function HeatmapCard() {
         orient: "horizontal",
         left: "center",
         bottom: 0,
-        itemHeight: 160,
+        itemHeight: narrow ? 100 : 160,
         itemWidth: 10,
         calculable: false,
         text: [fmtDuration(max * 60_000), "0 min"],
@@ -196,12 +197,12 @@ function HeatmapCard() {
           type: "heatmap",
           // [hour, weekday, minutes]
           data: cells.map((c) => [c.hour, c.weekday, minutes(c)]),
-          itemStyle: { borderColor: t.surface, borderWidth: 2, borderRadius: 3 },
+          itemStyle: { borderColor: t.surface, borderWidth: narrow ? 1 : 2, borderRadius: narrow ? 2 : 3 },
           emphasis: { itemStyle: { borderColor: t.text, borderWidth: 1 } },
         },
       ],
     };
-  }, [cells, max, t]);
+  }, [cells, max, t, narrow]);
 
   return (
     <Card title="When you listen" subtitle={`Minutes listened (music and podcasts) by weekday and hour, in your time zone (${params.tz})`}>
