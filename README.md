@@ -4,9 +4,7 @@ Self-hosted tracker for your Spotify listening. It records every song you play a
 you skip into a single SQLite file, and shows what you really listen to in a phone-friendly
 dashboard.
 
-> **v2 is in progress.** Stages 1 (collector) and 2 (dashboard) are here. Coming next: a
-> "fair shuffle" that favours your least-played songs (Stage 3). See [SPOTIPLOT_PLAN.md](SPOTIPLOT_PLAN.md) and [HANDOVER.md](HANDOVER.md). The v1 code (spotipy + MySQL + Metabase)
-> is still available under the `v1` tag.
+> The old v1 code (spotipy + MySQL + Metabase) is available under the `v1` tag.
 
 ## How it works
 
@@ -56,37 +54,67 @@ as soon as you play something from them. Spotify doesn't let apps read the song 
 people's playlists, so for those spotiplot shows only the songs you have heard from them and, when
 Spotify reports the playlist's size, how much of it you have heard.
 
-## Requirements
+## Quick start
+
+Runs spotiplot on your own computer. You need:
 
 - A Spotify **Premium** account. Spotify requires Premium for the owner of a development-mode app.
-- An always-on machine with Docker (a home server, NAS or Raspberry Pi works).
-- An **HTTPS** address for it, normally through a reverse proxy. Spotify only accepts HTTPS
-  redirect URIs, or `http://127.0.0.1` for local testing.
+- [Docker](https://docs.docker.com/get-docker/) with Docker Compose
+- Git
 
-> **Keep it private: LAN or VPN only.** spotiplot has no login of its own. Anyone who can open
-> the dashboard sees your listening history and can link a different Spotify account (and, from
-> Stage 3, control playback). Don't expose it to the internet. If you do put it on a public
-> proxy, put authentication in front of it.
+1. **Get the code:**
 
-## Setup
+   ```sh
+   git clone https://github.com/idoria75/spotiplot.git
+   cd spotiplot
+   ```
 
-1. **Create a Spotify app** at <https://developer.spotify.com/dashboard>. Select *Web API*.
-2. **Set the Redirect URI** to `https://<your-domain>/auth/callback`.
-3. **Configure:** `cp .env.example .env`, then fill in `SPOTIFY_CLIENT_ID`,
-   `SPOTIFY_CLIENT_SECRET` and `PUBLIC_URL` (`https://<your-domain>`).
-4. **Start:** `docker compose up -d`, and point your reverse proxy at port 8000. This pulls the
-   prebuilt image (`ghcr.io/idoria75/spotiplot`, amd64 and arm64). Use
-   `docker compose up -d --build` to build it from your checkout instead.
-5. **Log in:** open `https://<your-domain>`, go to *Status* and click *Log in with Spotify*.
+2. **Create a Spotify app** at <https://developer.spotify.com/dashboard>. Select *Web API*, and
+   add this Redirect URI: `http://127.0.0.1:8000/auth/callback`
 
-That's it. Listen to some music; the charts fill in as plays are recorded.
+3. **Configure:** run `cp .env.example .env`, then edit `.env`:
 
-To update: `docker compose pull && docker compose up -d`.
+   ```sh
+   SPOTIFY_CLIENT_ID=<from your Spotify app's settings>
+   SPOTIFY_CLIENT_SECRET=<from your Spotify app's settings>
+   PUBLIC_URL=http://127.0.0.1:8000
+   ```
 
-### Trying it locally
+4. **Start:** `docker compose up -d`. This uses the prebuilt image
+   (`ghcr.io/idoria75/spotiplot`, amd64 and arm64). Add `--build` to build it from your checkout
+   instead.
 
-Add `http://127.0.0.1:8000/auth/callback` as a second Redirect URI on your Spotify app, set
-`PUBLIC_URL=http://127.0.0.1:8000`, then open <http://127.0.0.1:8000>.
+5. **Log in:** open <http://127.0.0.1:8000>, go to *Status* and click *Log in with Spotify*.
+
+Listen to some music; the charts fill in as plays are recorded.
+
+> **Fair shuffle is on by default.** If you turn on Spotify's regular shuffle, spotiplot adds
+> songs to your queue. To stop it doing that, set `SPOTIPLOT_FAIR_SHUFFLE=off` in `.env`.
+
+To update: `git pull && docker compose pull && docker compose up -d`
+
+## Running it on a server
+
+To record around the clock, use an always-on machine (home server, NAS or Raspberry Pi). Spotify
+only accepts HTTPS redirect URIs apart from `127.0.0.1`, so you need a reverse proxy with HTTPS.
+
+Follow the quick start, but use `https://<your-domain>` as `PUBLIC_URL`, use
+`https://<your-domain>/auth/callback` as the Redirect URI, and point the proxy at port 8000.
+
+> **Keep it private: LAN or VPN only.** spotiplot has no login of its own. Anyone who can reach
+> the dashboard sees your listening history, can link a different Spotify account and can affect
+> playback. If you put it on a public proxy, put authentication in front of it.
+
+## Troubleshooting
+
+- **"redirect_uri: Not matching configuration":** the Redirect URI on your Spotify app must be
+  exactly `<PUBLIC_URL>/auth/callback`. Use `127.0.0.1`, not `localhost`. The *Status* page shows
+  the URI being sent.
+- **Changes to `.env` have no effect:** run `docker compose up -d`. `docker compose restart`
+  doesn't reload the file.
+- **Port 8000 is taken:** set `SPOTIPLOT_PORT` in `.env`, and use the same port in `PUBLIC_URL`
+  and the Redirect URI.
+- **Anything else:** check `docker compose logs -f`.
 
 ## Data
 
