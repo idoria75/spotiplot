@@ -1,175 +1,208 @@
 # Spotiplot
 
-A project for data analysis of Spotify usage, completely built with Docker.
+Self-hosted tracker for your Spotify listening. It records every song you play and every song
+you skip into a single SQLite file, and shows what you really listen to in a phone-friendly
+dashboard.
 
-## Introduction
+> The old v1 code (spotipy + MySQL + Metabase) is available under the `v1` tag.
 
-The project integrates:
+## How it works
 
-- Python, to make requests to the [Spotify API](https://developer.spotify.com/documentation/web-api) through [Spotipy](https://spotipy.readthedocs.io/)
-- MySQL, to store the data collected.
-- Metabase, to visualize the data and create dashboards.
-- Adminer, a tool for database debugging.
+- One container: a Python (FastAPI) service that polls Spotify every few seconds while you listen.
+- A song counts as a **play** when you heard more than 50% of it, and as a **skip** otherwise.
+  Pausing is neither. Seeking forward doesn't count as listening. Restarting a song (repeat-one, "previous", scrubbing back to the start) is never a skip: if more than half was heard it counts as a play, and the replay can be a second one.
+- After downtime, it fills in missed plays from Spotify's recently-played list (up to 50,
+  with no skip information).
+- If Spotify revokes or expires your login (refresh tokens last 6 months), the service keeps
+  running and the status page asks you to log in again.
 
-Here is an example of a possible dashboard:
-![image info](./docs/dashboard_example.png)
+## The dashboard
 
-## Requirements
+| Page | Shows |
+|---|---|
+| **Overview** | Listening time, plays, skips, distinct songs/artists/albums, what's playing now, and the most played songs, artists and albums |
+| **Over time** | Plays and skips per day or week, and a weekday × hour heatmap in your time zone |
+| **Playlists** | For each of your playlists, Liked Songs and played albums: how many songs you have actually heard, the play-count spread, the least-played songs and the most skipped ones |
+| **Shuffle** | Fair shuffle (below): what's playing, the next pick waiting in Spotify's queue and the 9 after it, with their plays. When it's off, a preview of what it would play in the current playlist (*Reshuffle* draws a new one) |
+| **Podcasts** | The shows you listen to, by time listened, with how many episodes you heard. Podcast time also counts in the Overview total and the heatmap |
+| **Skipped** | The songs you skip most, with skip rate and where in the song you usually skip. Each links to Spotify so you can remove it there (spotiplot never edits your playlists) |
+| **Status** | Spotify login (and renewal), recorder and library-sync state |
 
-A machine running Docker and Docker compose, which can run constantly. This can be either an online instance or a local machine (e.g., Raspberry Pi)
+One date filter (7 / 30 / 90 days, 12 months, all time, or custom) applies to every chart on the
+page. Every chart has a table view.
 
-**Note:** Metabase requires the architecture `amd64`. It is possible to run the back-end services (Spotify monitor, MySQL database) in a `armv8` unit (e.g., Raspberry Pi 3), and then run Metabase in a separate `amd64` machine.
+The dashboard has a light and a dark theme and follows your system's setting (on most systems,
+the appearance or dark-mode switch in the OS settings; some browsers can override it per site).
 
-## Handling MySQL passwords
+### Fair shuffle
 
-Before running this code, create a file named`.env` , and update `MYSQL_PASSWORD` and `MYSQL_ROOT_PASSWORD` passwords as you prefer. A default file named `default.env` is included in the project, and can be used as a reference:
+Spotify's shuffle switch controls it. Turn on Spotify's **regular** shuffle (not Smart Shuffle) in
+a playlist, Liked Songs or an album, and spotiplot starts adding songs to your queue, strongly
+favouring the ones you've played least: a song's chance is `1 / (1 + plays above the least
+played)²`. No song repeats until all have come up. Turn shuffle off and it stops; turn it on
+again and it draws a new order.
 
-```yaml
-MYSQL_PASSWORD: sample_password
-MYSQL_ROOT_PASSWORD: sample_root_password
-```
+Spotify only lets apps add to the queue, never remove from it, so spotiplot keeps exactly one
+song waiting there. Songs you queue yourself play after at most that one, and after you turn
+shuffle off that one song still plays. It needs Spotify Premium (like every app that controls
+playback). Set `SPOTIPLOT_FAIR_SHUFFLE=off` to switch the feature off entirely.
 
-## Handling Spotify credentials
+Playlist coverage needs the track lists of your playlists. spotiplot copies them in the
+background every 6 hours (or when you press *Sync library now*): playlists you own or collaborate
+on, Liked Songs, and albums you have played. Playlists you listen to that aren't yours appear too,
+as soon as you play something from them. Spotify doesn't let apps read the song list of other
+people's playlists, so for those spotiplot shows only the songs you have heard from them and, when
+Spotify reports the playlist's size, how much of it you have heard.
 
-To use Spotiplot, it is necessary to create an application on your [Spotify Developer Dashboard](https://developer.spotify.com/dashboard). You can create your own app name, description and website. Set the Redirect URI to `'http://0.0.0.0:8083'`, as it is the value expected by the Docker container. If this is set to a different value, modify the docker compose and the authenticator script accordingly.
+## Quick start
 
-It will also be necessary to create a file to store the Spotify credentials: `app/spotiplot.env`. The file should be populated with the information available on your personal developer dashboard. A default file named `default_spotiplot.env` is included in the project (inside the `app` folder), and can be used as a reference:
+Runs spotiplot on your own computer. You need:
 
-```yaml
-credentials:
-    client_id: '<client_id>' 
-    client_secret: '<client_secret>' 
-    redirect_uri: 'http://0.0.0.0:8083'
-```
+- A Spotify **Premium** account. Spotify requires Premium for the owner of a development-mode app.
+- [Docker](https://docs.docker.com/get-docker/) with Docker Compose
+- Git
 
-## Building the Docker Image
+1. **Get the code:**
 
-The docker image for the spotiplot monitor contains two scripts:
+   ```sh
+   git clone https://github.com/idoria75/spotiplot.git
+   cd spotiplot
+   ```
 
-- One for authenticating with Spotify, generating the access tokens and storing them as cache inside the container.
-- One for monitoring the songs that are played.
+2. **Create a Spotify app** at <https://developer.spotify.com/dashboard>. Select *Web API*, and
+   add this Redirect URI: `http://127.0.0.1:8000/auth/callback`
 
-The image should be built and executed before the docker compose. This will allow the authentication procedure, which requires user input, to retrieve the necessary tokens.
+3. **Configure:** run `cp .env.example .env`, then edit `.env`:
 
-```sh
-cd <path_to_spotiplot>
-docker build -t spotiplot_monitor app/.
-docker run -it -p 8083:8083 -v $(pwd)/app/cache:/app/cache spotiplot_monitor
-```
+   ```sh
+   SPOTIFY_CLIENT_ID=<from your Spotify app's settings>
+   SPOTIFY_CLIENT_SECRET=<from your Spotify app's settings>
+   PUBLIC_URL=http://127.0.0.1:8000
+   ```
 
-When the image is executed, it will provide an URL that should be copied into a browser. Authenticate with Spotify on this browser session, and then copy the resulting URL back into the docker container. This will store the necessary tokens.
+4. **Start:** `docker compose up -d --build`. The first build takes a few minutes.
 
-Once the tokens are saved, it is possible to start the system through the command:
+5. **Log in:** open <http://127.0.0.1:8000>, go to *Status* and click *Log in with Spotify*.
 
-```sh
-docker compose up
-```
+Listen to some music; the charts fill in as plays are recorded.
 
-## Visualizing the data with Metabase
+> **Fair shuffle is on by default.** If you turn on Spotify's regular shuffle, spotiplot adds
+> songs to your queue. To stop it doing that, set `SPOTIPLOT_FAIR_SHUFFLE=off` in `.env`.
 
-[Metabase](https://www.metabase.com/) is a powerful and user-friendly tool to generate graphs based on data stored in a database. On top of that, it is easily integrated into this project's docker architecture.
+To update: `git pull && docker compose up -d --build`
 
-Through Metabase, it is possible to create several SQL queries, and combine their results in a dashboard. This dashboard will then automatically update when the data inside the database is updated.
+## Running it on a server
 
-On its free tier, Metabase does not support [Serialization](https://www.metabase.com/docs/latest/installation-and-operation/serialization), so it is not possible to share dashboards. Users are then invited to create and customize their own dashboard as they prefer.
+To record around the clock, use an always-on machine (home server, NAS or Raspberry Pi). Spotify
+only accepts HTTPS redirect URIs apart from `127.0.0.1`, so you need a reverse proxy with HTTPS.
 
-It is possible to run Metabase along with the monitor and the database in a server, and it is also possible to run it locally in your machine while connecting to the monitor and database containers running in a different machine.
+Follow the quick start, but use `https://<your-domain>` as `PUBLIC_URL`, use
+`https://<your-domain>/auth/callback` as the Redirect URI, and point the proxy at port 8000.
 
-### Configuring Metabase
+> **Keep it private: LAN or VPN only.** spotiplot has no login of its own. Anyone who can reach
+> the dashboard sees your listening history, can link a different Spotify account and can affect
+> playback. If you put it on a public proxy, put authentication in front of it.
 
-First, ensure that you have the monitor and database containers running:
+## Troubleshooting
 
-```sh
-cd spotiplot
-docker compose up
-```
+- **"redirect_uri: Not matching configuration":** the Redirect URI on your Spotify app must be
+  exactly `<PUBLIC_URL>/auth/callback`. Use `127.0.0.1`, not `localhost`. The *Status* page shows
+  the URI being sent.
+- **Changes to `.env` have no effect:** run `docker compose up -d`. `docker compose restart`
+  doesn't reload the file.
+- **Port 8000 is taken:** set `SPOTIPLOT_PORT` in `.env`, and use the same port in `PUBLIC_URL`
+  and the Redirect URI.
+- **Anything else:** check `docker compose logs -f`.
 
-Once this is done, start the Metabase container (from Metabase [Dockerhub](https://hub.docker.com/r/metabase/metabase/tags)):
+## Data
 
-```sh
-docker run -p 3000:3000 --name spotiplot_metabase metabase/metabase
-```
-
-Then, proceed to the [local Metabase page](http://0.0.0.0:3000) and perform the following:
-
-- Choose your preferred language
-- Create your credentials (it is not necessary to insert personal data). Note down the e-mail/password combination for future logins.
-- Configure your connection to the database:
-  - Select MySQL as your database
-  - Create your own display name  (e.g. Spotiplot)
-  - Enter the IP address of the machine running the other containers (if locally enter 0.0.0.0)
-  - Enter the MySQL port (default: 3306)
-  - Enter `spotiplot` as the database name
-  - Enter `spotiplot` as the username
-  - Enter the mysql credential as defined in your .env file
-  - Finish your setup about data collection and the Metabase newsletter as you want (all this is performed by Metabase, Spotiplot does not store any of your data).
-  - Select "Take me to Metabase"
-
-### Creating your dashboard
-
-Once in Metabase's main panel, it is possible to perform SQL queries and plot their results, and also create dashboard to aggregate multiple queries. All of this is done through the blue `+ New` button on the top-right corner.
-
-Metabase provides a rich [getting started](https://www.metabase.com/learn/getting-started/introduction) page with instructions on how to work with your data.
-
-In short, first create a dashboard, and then create multiple SQL queries based on the data that you want to analyse. When saving the query, select your dashboard to have it linked automatically. Finally, proceed to the dashboard to customize it's layout as preferred.
-
-Some of the queries used for this dashboard can be found in the metabase [folder](./metabase)
-
-### Commiting your changes
-
-After the initial setup, it is interesting to commit your working container to resume its operation from there instead of starting from scratch. To do so, it is necessary to create a new image based on the current state of your container:
-
-First, get the id of your running container:
+Everything is in the `spotiplot-data` Docker volume: `spotiplot.db` (SQLite) and `tokens.json`.
+To back it up:
 
 ```sh
-docker container ls
+docker compose cp spotiplot:/data ./backup
 ```
 
-Then, commit your changes to a new image:
+Main tables:
+
+| Table | Contents |
+|---|---|
+| `tracks` | `uri`, `title`, `artists` (JSON array), `album`, `album_uri`, `duration_ms`, `first_seen_at` |
+| `plays` | `track_uri`, `started_at`, `ended_at`, `played_ms` (NULL when backfilled), `outcome` (`play`/`skip`), `context_uri`, `context_type`, `shuffle_state`, `source`, `session_id` |
+| `settings` | key/value |
+| `contexts` | Synced playlists, Liked Songs and albums: `uri`, `type`, `name`, `snapshot_id`, `synced_at` |
+| `context_tracks` | `context_uri`, `position`, `track_uri` |
+
+Timestamps are UTC ISO 8601 strings. Example query:
 
 ```sh
-docker commit <container_id> metabase_spotiplot
+sqlite3 spotiplot.db "SELECT t.title, COUNT(*) FROM plays p JOIN tracks t ON t.uri = p.track_uri
+  WHERE p.outcome = 'skip' GROUP BY 1 ORDER BY 2 DESC LIMIT 10"
 ```
 
-Now, docker will have an image saved with the name `metabase_spotiplot`. Check with the following command:
+## API
+
+| Endpoint | |
+|---|---|
+| `GET /` | Dashboard |
+| `GET /auth/login` | Starts the Spotify login |
+| `GET /auth/callback` | Spotify redirects here |
+| `GET /api/status` | Login state, days until the login expires, monitor and library-sync state, now playing, counts |
+| `GET /api/stats/overview` | Totals for the period |
+| `GET /api/stats/top?by=track\|artist\|album&limit=` | Most played |
+| `GET /api/stats/timeline?bucket=day\|week` | Plays, skips and listening time per local day or week (weeks start Monday) |
+| `GET /api/stats/heatmap` | 7 × 24 cells, weekday 0 = Monday; minutes of music and podcasts (`music_ms`, `podcast_ms`, `listening_ms`) plus play/skip counts |
+| `GET /api/stats/podcasts?limit=` | Podcasts (shows) by time listened, with episodes heard and when |
+| `GET /api/stats/skips?min_skips=&context=&limit=` | Most skipped songs, optionally only those in one playlist |
+| `GET /api/shuffle/state` | What fair shuffle is doing: `on`/`off`/`unsupported`/`disabled`, the context, now playing, the pick in Spotify's queue and the next 9, each with plays |
+| `GET /api/shuffle/preview?context=&seed=` | The next 10 fair-shuffle picks for a context, with plays and each song's chance of being first. Omit `seed` for a new order |
+| `GET /api/contexts` | Synced playlists/albums with how much of each you have heard, plays made from each and when you last listened to it |
+| `GET /api/contexts/{uri}/coverage?limit=` | Play-count distribution, least-played songs and every song (most played first) of one of them |
+| `POST /api/contexts/sync` | Sync the library now |
+
+All `/api/stats` endpoints take `from` and `to` (local dates, inclusive) and `tz` (an IANA time
+zone such as `Europe/Madrid`; default: the `TZ` setting, else UTC). Interactive docs are at
+`/docs`.
+
+## Development
 
 ```sh
-docker image ls
+cd backend
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+.venv/bin/pytest
+.venv/bin/ruff check . && .venv/bin/ruff format --check .
+
+# run without Docker (needs a .env-style environment)
+set -a; source ../.env; set +a
+SPOTIPLOT_DATA_DIR=../data .venv/bin/uvicorn spotiplot.main:app --reload
 ```
 
-### Running as a standalone component
-
-To start a container based on the committed Metabase image, simply run:
+The dashboard lives in `frontend/` (React, Vite, TypeScript, ECharts). With the backend running
+on port 8000:
 
 ```sh
-docker run -d -p 3000:3000 spotiplot_metabase
+cd frontend
+npm install
+npm run dev        # http://localhost:5173, forwards /api and /auth to :8000
+npm run build      # type-check + production build into frontend/dist
 ```
 
-Ensure that your container will have access to the database to have everything working smoothly.
+To have the backend serve a build, set `SPOTIPLOT_STATIC_DIR=../frontend/dist`. Without a build
+it serves a minimal status page.
 
-### Integration with docker compose
+A new chart is one SQL query in `backend/spotiplot/db/stats.py`, one endpoint in
+`backend/spotiplot/api/stats.py` and one component in `frontend/src/pages/`.
 
-It is possible to integrate the metabase container into the docker compose, depending on the use case. For example, if running on an online server, this would allow your metabase instance to be accessible from anywhere through its public IP.
+CI (`.github/workflows/ci.yml`) lints and tests both halves, then checks that the image builds for
+amd64 and arm64. It doesn't publish it.
 
-To achieve this, simply add the Metabase service by copying the lines below to the list of services inside docker-compose.yaml:
+Set `SPOTIPLOT_RECORD_DIR` to save every raw `GET /me/player` (and `GET /me/player/queue`) response as JSONL. That's useful
+for turning real listening into test fixtures.
 
-```yaml
-  metabase:
-    image: spotiplot_metabase
-    ports:
-    - 3000:3000
-    networks:
-      - spotiplot-network
-```
+Schema changes go in `backend/spotiplot/db/migrations/NNN_name.sql`. They are applied in order
+on startup.
 
-## Visualizing the data with Adminer
+## License
 
-Adminer is included into the docker compose image to enable visualization of the content stored into the database (for debug purposes).
-
-To log into Adminer:
-
-- Make sure the docker compose environment is up.
-- Go to the [adminer login page](http://<host_ip>:9090)
-- Set server name to the MySQL service name `mysql`
-- Set username to spotiplot
-- Enter the password defined into the `MYSQL_PASSWORD` variable
+[MIT](LICENSE). Licenses of bundled libraries and fonts are in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

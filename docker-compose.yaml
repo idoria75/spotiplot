@@ -1,45 +1,14 @@
 services:
-  mysql:
-    image: mysql:8.0-oracle
-    restart: always
+  spotiplot:
+    # Built from this checkout: `docker compose up -d --build`.
+    build: .
+    restart: unless-stopped
+    env_file: .env
     ports:
-      - 3306:3306
+      - "${SPOTIPLOT_PORT:-8000}:8000"
     volumes:
-      - ./mysql/init-scripts:/docker-entrypoint-initdb.d
-      - ./mysql/db:/var/lib/mysql
-    networks:
-      - spotiplot-network
-    environment:
-      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD}"
-      MYSQL_PASSWORD: "${MYSQL_PASSWORD}"
-      MYSQL_DATABASE: spotiplot
-      MYSQL_USER: spotiplot
+      # SQLite database + Spotify tokens. Back this volume up.
+      - spotiplot-data:/data
 
-  monitor:
-    image: spotiplot_monitor
-    restart: always
-    ports:
-      - 8083:8083
-    volumes:
-      - ./app/cache:/app/cache
-    networks:
-      - spotiplot-network
-    environment:
-      MYSQL_PASSWORD: "${MYSQL_PASSWORD}"
-    command: ["python", "-u", "monitor.py"]
-
-  adminer:
-    image: adminer
-    restart: always
-    ports:
-      - 9090:8080
-    networks:
-      - spotiplot-network
-    environment:
-      ADMINER_DEFAULT_SERVER: mysql
-
-  # insert metabase service here (see README.md)
-
-networks:
-  spotiplot-network:
-    driver: bridge
+volumes:
+  spotiplot-data:

@@ -1,0 +1,1009 @@
+/* Tokens, from the logo (spotiplot.jpeg): brand green on charcoal, with the equalizer's
+   yellow and red as decoration only. Series colors are validated for color-vision
+   deficiency on these surfaces and mirrored for charts in components/Chart.tsx. */
+:root {
+  color-scheme: light;
+  --page: #f4f5f2;
+  --surface: #ffffff;
+  --header: #ffffff;
+  --text: #1c1c1c;
+  --text-muted: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.1);
+  --wash: rgba(11, 11, 11, 0.045);
+  --accent: #37751f; /* logo green; 5.6:1 on white */
+  --on-accent: #ffffff;
+  --series-1: #37751f;
+  --series-1-track: #d3e8c6;
+  --link: #2c6e17;
+  --wordmark: #37751f;
+  --vu-green: #37751f;
+  --vu-yellow: #eac628;
+  --vu-red: #d00003;
+  --vu-off: #e3e6df;
+  --good: #006c10;
+  --good-mark: #0aac23;
+  --warning: #fbb315;
+  --critical: #dc3c3d;
+  --radius: 12px;
+  --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-brand: "Lobster", var(--font);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #212121; /* logo background */
+    --surface: #2a2a2a;
+    --header: #212121;
+    --text: #e8e8e8;
+    --text-muted: #a0a0a0;
+    --grid: #3a3a3a;
+    --axis: #555555;
+    --border: rgba(255, 255, 255, 0.08);
+    --wash: rgba(255, 255, 255, 0.06);
+    --accent: #4a9a2a; /* logo green lifted to clear 3:1 on charcoal */
+    --on-accent: #0b0b0b;
+    --series-1: #4a9a2a;
+    --series-1-track: #33402c;
+    --link: #7cc35a;
+    --wordmark: #4a9a2a;
+    --vu-green: #4a9a2a;
+    --vu-off: #363636;
+    --good: #53c556;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font: 15px/1.5 var(--font);
+  -webkit-text-size-adjust: 100%;
+}
+
+a {
+  color: var(--link);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+code {
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+.small {
+  font-size: 13px;
+}
+.ellipsis {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+/* -- layout --------------------------------------------------------------- */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 8px 20px;
+  background: var(--header);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Wordmark: the logo's script face (Lobster, bundled) and equalizer, used nowhere else. */
+.brand {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  color: var(--wordmark);
+  font-family: var(--font-brand);
+  font-size: 30px;
+  line-height: 1;
+  padding-bottom: 2px;
+}
+.brand:hover {
+  text-decoration: none;
+}
+.brand-mark {
+  height: 22px;
+  width: auto;
+  margin-bottom: 3px;
+}
+
+.nav {
+  display: flex;
+  gap: 4px;
+}
+.nav a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  color: var(--text-muted);
+}
+.nav a:hover {
+  background: var(--wash);
+  text-decoration: none;
+}
+.nav a[aria-current="page"] {
+  color: var(--accent);
+  background: var(--wash);
+  font-weight: 600;
+}
+.nav-icon {
+  display: none;
+}
+
+.content {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 20px 16px 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.page-title {
+  font-size: 22px;
+  margin: 0;
+}
+
+/* Phone: the navigation becomes a bottom tab bar. */
+@media (max-width: 720px) {
+  .topbar {
+    padding: 10px 16px;
+  }
+  /* Seven equal slots that always fit the screen: labels shrink and clip instead of pushing
+     the bar past the edge. */
+  .nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    gap: 2px;
+    padding: 4px max(4px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom))
+      max(4px, env(safe-area-inset-left));
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+  }
+  .nav a {
+    flex: 1 1 0;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0;
+    padding: 4px 2px;
+    border-radius: 10px;
+    font-size: 10px;
+    line-height: 1.3;
+  }
+  .nav-icon {
+    display: block;
+    width: 22px;
+    height: 22px;
+    margin-bottom: 2px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .nav-label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .content {
+    padding: 12px 12px calc(80px + env(safe-area-inset-bottom));
+  }
+}
+
+/* -- cards, tiles ------------------------------------------------------------ */
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+.card h2 {
+  font-size: 16px;
+  margin: 0;
+}
+.card-head p {
+  margin: 2px 0 0;
+}
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+/* Phone: two columns. With an odd number of tiles (3 or more), the last three share one row
+   instead of leaving the last tile alone beside an empty slot. */
+@media (max-width: 720px) {
+  .tiles {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .tiles > * {
+    grid-column: span 3;
+    padding: 12px 14px;
+  }
+  .tiles:has(> :last-child:nth-child(2n + 3)) > :nth-last-child(-n + 3) {
+    grid-column: span 2;
+  }
+  .tiles:has(> :last-child:nth-child(2n + 3)) > :nth-last-child(-n + 3) .tile-value {
+    font-size: 22px;
+  }
+}
+.tile {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+.tile-label {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.tile-value {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+/* A full-width hero tile above a row of tiles. The hero stays outside the grid: a
+   tile spanning 1 / -1 would keep every auto-fit column alive, so a row with fewer
+   tiles than columns would leave an empty gap instead of stretching. */
+.tile-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.tile.hero .tile-value {
+  font-size: 48px;
+  line-height: 1.1;
+}
+
+.refreshing {
+  opacity: 0.5;
+  transition: opacity 0.15s;
+}
+
+.notice {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.notice.error {
+  border-color: var(--critical);
+}
+.empty {
+  padding: 24px 0;
+  text-align: center;
+}
+
+/* -- controls ----------------------------------------------------------------- */
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--wash);
+}
+.segmented button {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.segmented button:hover {
+  color: var(--text);
+}
+.seg-short {
+  display: none;
+}
+.segmented button.on {
+  background: var(--surface);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+/* Phone: the date presets fill one row of equal buttons with short labels ("7D", "1Y"),
+   instead of wrapping into a two-row pill. */
+@media (max-width: 720px) {
+  .filters > .segmented {
+    display: flex;
+    flex-wrap: nowrap;
+    width: 100%;
+  }
+  .filters > .segmented button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 6px 4px;
+  }
+  .seg-long {
+    display: none;
+  }
+  .seg-short {
+    display: inline;
+  }
+}
+
+.custom-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+input[type="date"],
+select {
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.button {
+  display: inline-block;
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 16px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.button:hover {
+  text-decoration: none;
+  filter: brightness(1.08);
+}
+.button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.link-button {
+  margin-top: 8px;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* -- now playing ----------------------------------------------------------- */
+
+.now-playing {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.np-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--axis);
+}
+.np-dot.live {
+  background: var(--good-mark);
+}
+.np-text {
+  flex: 1;
+  min-width: 0;
+}
+.np-title {
+  font-weight: 600;
+}
+.np-share {
+  flex: none;
+  width: 120px;
+  text-align: right;
+}
+
+/* VU meter, as in the logo: lit segments run green -> yellow -> red; unlit ones stay dim.
+   The 50% play threshold is a wider gap in the middle. Decorative colors; the % label carries
+   the value. */
+.vu {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+}
+.vu-seg {
+  flex: 1;
+  border-radius: 1px;
+  background: var(--vu-off);
+}
+.vu-seg.threshold {
+  margin-left: 3px;
+}
+.vu-seg.on.g {
+  background: var(--vu-green);
+}
+.vu-seg.on.y {
+  background: var(--vu-yellow);
+}
+.vu-seg.on.r {
+  background: var(--vu-red);
+}
+
+/* -- ranked lists ----------------------------------------------------------- */
+
+.ranked,
+.plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ranked li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+}
+.ranked li + li {
+  border-top: 1px solid var(--grid);
+}
+.rank {
+  width: 1.8em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ranked-main {
+  flex: 1;
+  min-width: 0;
+}
+.ranked-name {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ranked-value {
+  flex: none;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.bar-track {
+  margin-top: 4px;
+  height: 6px;
+}
+/* Segmented like the logo's equalizer: 8px blocks with 2px gaps. */
+.bar {
+  height: 100%;
+  min-width: 8px;
+  background: repeating-linear-gradient(90deg, var(--series-1) 0 8px, transparent 8px 10px);
+}
+
+/* Shuffle page: the Reshuffle button stays top right, beside the title and description. */
+.shuffle-card .card-head {
+  flex-wrap: nowrap;
+}
+.shuffle-card .card-head > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.shuffle-card .card-actions {
+  flex: none;
+}
+
+/* Fair shuffle's now-playing strip, above the list of what comes next: a light green tint
+   and hairline, the equalizer, and the % heard meter from Overview. */
+.np-strip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 14px;
+  margin-bottom: 12px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.np-strip-label {
+  color: var(--accent);
+  font-weight: 600;
+}
+.np-strip-label .muted {
+  font-weight: 400;
+}
+.np-strip .np-title {
+  font-size: 16px;
+}
+@media (max-width: 720px) {
+  /* Phone: the meter gets its own full-width line under the song. */
+  .np-strip {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 12px;
+  }
+  .np-strip .np-share {
+    grid-column: 2;
+    width: auto;
+    margin-top: 6px;
+    text-align: left;
+  }
+}
+
+/* Equalizer: four bars that bounce while a song plays. Each bar shows the logo's colours
+   bottom-up (green, yellow, red), so taller bars reach the warm colours like a level meter. */
+.eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  width: 22px;
+  height: 20px;
+}
+.eq span {
+  flex: 1;
+  height: 40%;
+  border-radius: 1px;
+  background: linear-gradient(
+      to top,
+      var(--vu-green) 0 11px,
+      var(--vu-yellow) 11px 16px,
+      var(--vu-red) 16px 20px
+    )
+    bottom / 100% 20px no-repeat;
+  animation: eq-bounce 0.9s ease-in-out infinite alternate;
+}
+.eq span:nth-child(1) {
+  animation-delay: -0.2s;
+}
+.eq span:nth-child(2) {
+  animation-delay: -0.65s;
+  animation-duration: 0.7s;
+}
+.eq span:nth-child(3) {
+  animation-delay: -0.4s;
+  animation-duration: 1.1s;
+}
+.eq span:nth-child(4) {
+  animation-delay: -0.9s;
+  animation-duration: 0.8s;
+}
+@keyframes eq-bounce {
+  from {
+    height: 20%;
+  }
+  to {
+    height: 100%;
+  }
+}
+/* Paused, or reduced motion: still bars at different heights. */
+.eq.paused span {
+  animation: none;
+}
+.eq.paused span:nth-child(odd) {
+  height: 25%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .eq span {
+    animation: none;
+  }
+  .eq span:nth-child(1) {
+    height: 55%;
+  }
+  .eq span:nth-child(2) {
+    height: 90%;
+  }
+  .eq span:nth-child(3) {
+    height: 70%;
+  }
+  .eq span:nth-child(4) {
+    height: 40%;
+  }
+}
+
+/* Live fair shuffle: "On" status pill, a now-playing row like the Playlists page, and the
+   queued song's tag. */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+}
+.shuffle-table .col-pos {
+  width: 40px;
+}
+.shuffle-table .col-plays {
+  width: 64px;
+}
+.shuffle-table td {
+  vertical-align: middle;
+}
+.queued-tag {
+  margin-top: 2px;
+  color: var(--accent);
+}
+@media (max-width: 720px) {
+  table.responsive.shuffle-table tr {
+    grid-template-columns: 1.6em minmax(0, 1fr) auto auto;
+    gap: 0 10px;
+    align-items: center;
+  }
+  table.responsive.shuffle-table td {
+    overflow-wrap: anywhere;
+  }
+  table.responsive.shuffle-table td[data-label="#"] {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: start;
+    width: auto;
+    text-align: right;
+  }
+  table.responsive.shuffle-table td[data-label="Song"] {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  table.responsive.shuffle-table td[data-label="Artist"] {
+    grid-column: 2;
+    grid-row: 2;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  table.responsive.shuffle-table td[data-label="Song"]::before,
+  table.responsive.shuffle-table td[data-label="Artist"]::before {
+    content: none;
+  }
+  table.responsive.shuffle-table td[data-label="Plays"],
+  table.responsive.shuffle-table td[data-label="Chance first"] {
+    grid-row: 1 / span 2;
+    text-align: right;
+  }
+}
+
+/* Distribution row on the Shuffle page: bar then count. Two narrow columns, so it stays a
+   table on phones too. */
+.distribution-table th:first-child,
+.distribution-table td:first-child {
+  width: 56px;
+}
+.bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bar-row .bar-track {
+  flex: 1;
+  margin-top: 0;
+}
+
+/* -- playlists table --------------------------------------------------------- */
+
+.centered-tabs {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
+/* Fixed layout: every column keeps its width, so long text wraps inside its own cell. */
+.context-table {
+  table-layout: fixed;
+  /* Separate borders: collapsed ones don't stay with sticky cells when scrolling. */
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.context-table .col-heard,
+.context-table .col-plays {
+  width: 76px;
+}
+.context-table .col-last {
+  width: 128px;
+}
+.context-table td {
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+/* The header row and the now-playing row (.playing-row) stay put below the top bar while scrolling. */
+.context-table thead {
+  position: sticky;
+  top: var(--topbar-h, 0px);
+  z-index: 5;
+}
+.context-table thead th,
+.context-table thead td {
+  background: var(--surface);
+}
+/* A shadow under the frozen area, so rows scrolling beneath it read as passing under. */
+.context-table thead tr:last-child > * {
+  box-shadow: 0 8px 8px -8px rgba(0, 0, 0, 0.45);
+}
+.context-table tbody tr:hover td {
+  background: var(--wash);
+}
+.context-name {
+  display: block;
+  color: inherit;
+}
+.context-table tr.playing-row td {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  border-bottom: 2px solid var(--accent);
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.context-table tr.playing-row td:first-child {
+  box-shadow:
+    inset 4px 0 0 var(--accent),
+    0 8px 8px -8px rgba(0, 0, 0, 0.45);
+  padding-left: 12px;
+}
+.context-table tr.playing-row .context-name {
+  font-size: 16px;
+}
+.now-playing-badge {
+  display: flex;
+  gap: 4px;
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+  min-width: 0;
+}
+.now-playing-badge .ellipsis {
+  font-weight: 400;
+}
+@media (max-width: 720px) {
+  .context-table .col-heard,
+  .context-table .col-plays {
+    width: 56px;
+  }
+  .context-table .col-last {
+    width: 88px;
+  }
+  .context-table th,
+  .context-table td {
+    padding: 8px 4px;
+  }
+}
+
+/* Thin segmented bar: heard (series) vs never heard (lighter step), 2px surface gap. */
+.seg-thin {
+  display: flex;
+  gap: 2px;
+  margin-top: 6px;
+  height: 8px;
+}
+.seg-thin > div {
+  border-radius: 999px;
+  min-width: 4px;
+}
+.seg-a {
+  background: var(--series-1);
+}
+.seg-b {
+  background: var(--series-1-track);
+}
+
+.plain-list li {
+  padding: 4px 0;
+}
+
+/* -- tables -------------------------------------------------------------------- */
+
+.table-scroll {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+th,
+td {
+  text-align: left;
+  padding: 8px 8px;
+  border-bottom: 1px solid var(--grid);
+  vertical-align: top;
+}
+th {
+  font-weight: 500;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+/* Sortable column headers: the whole label is the button. */
+.sort-header {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.sort-header:hover,
+.sort-header.on {
+  color: var(--text);
+}
+.sort-arrow {
+  font-size: 10px;
+  opacity: 0.5;
+}
+.sort-header.on .sort-arrow {
+  opacity: 1;
+}
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.table-view {
+  margin-top: 8px;
+}
+.table-view summary {
+  cursor: pointer;
+  color: var(--link);
+  font-size: 13px;
+}
+.table-view table {
+  margin-top: 8px;
+}
+
+/* Phone: wide tables become one card per row. */
+@media (max-width: 720px) {
+  table.responsive thead {
+    display: none;
+  }
+  table.responsive tr {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px 8px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--grid);
+  }
+  table.responsive td {
+    border: 0;
+    padding: 0;
+    text-align: left;
+  }
+  table.responsive td:first-child {
+    grid-column: 1 / -1;
+  }
+  /* Sortable tables keep their headers on phones, as a row of sort buttons. */
+  table.responsive.sortable thead {
+    display: block;
+  }
+  table.responsive.sortable thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    padding: 0 0 8px;
+  }
+  table.responsive.sortable th {
+    border: 0;
+    padding: 0;
+    text-align: left;
+  }
+  table.responsive td:not(:first-child)::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+}
+
+/* -- status --------------------------------------------------------------- */
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0;
+}
+.facts dt {
+  color: var(--text-muted);
+}
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.facts .button {
+  margin-top: 6px;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+.state-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 700;
+}
+.state-good .state-icon {
+  background: var(--good-mark);
+  color: #fff;
+}
+.state-warning .state-icon {
+  background: var(--warning);
+  color: #0b0b0b;
+}
+.state-critical .state-icon {
+  background: var(--critical);
+  color: #fff;
+}
+
+.chart {
+  width: 100%;
+}

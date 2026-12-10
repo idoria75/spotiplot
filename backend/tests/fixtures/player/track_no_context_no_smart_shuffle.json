@@ -1,0 +1,18 @@
+{
+  "device": {"id": "d2", "is_active": true, "name": "Phone", "type": "Smartphone", "volume_percent": 100},
+  "shuffle_state": false,
+  "repeat_state": "track",
+  "timestamp": 1764512345000,
+  "context": null,
+  "progress_ms": 1000,
+  "is_playing": false,
+  "item": {
+    "album": {"name": "Tyler, The Creator Album", "uri": "spotify:album:abc"},
+    "artists": [{"name": "Tyler, The Creator", "uri": "spotify:artist:4V8LLVI7PbaPR0K2TGSxFF"}, {"name": "Kali Uchis", "uri": "spotify:artist:1U1el3k54VvEUzo3ybLPlM"}],
+    "duration_ms": 240000,
+    "name": "See You Again",
+    "type": "track",
+    "uri": "spotify:track:7KA4W4McWYRpgf0fWsJZWB"
+  },
+  "currently_playing_type": "track"
+}
