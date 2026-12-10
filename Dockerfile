@@ -22,6 +22,7 @@ COPY backend/pyproject.toml backend/
 COPY backend/spotiplot backend/spotiplot
 RUN pip install ./backend
 COPY --from=frontend /frontend/dist /app/static
+COPY LICENSE THIRD_PARTY_NOTICES.md ./
 
 RUN useradd --system --uid 10001 --no-create-home spotiplot \
     && mkdir -p /data && chown spotiplot /data

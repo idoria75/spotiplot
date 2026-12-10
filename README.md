@@ -206,4 +206,5 @@ on startup.
 
 ## License
 
-MIT
+[MIT](LICENSE). Licenses of bundled libraries and fonts are in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
