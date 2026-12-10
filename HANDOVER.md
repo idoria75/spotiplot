@@ -148,7 +148,7 @@ python3 -m venv .venv
 |---|---|---|
 | 1 | Charting library | **ECharts** |
 | 2 | How to protect the UI | **LAN/VPN only for now**: no auth in spotiplot or at the proxy; README must say not to expose it publicly |
-| 3 | Publish prebuilt GHCR images (amd64 + arm64)? | **Yes** |
+| 3 | Publish prebuilt GHCR images (amd64 + arm64)? | **No** (changed 2026-12-10: no dependency on GHCR; users build locally) |
 
 ### Stage 2 work
 
@@ -162,13 +162,13 @@ Also done (2026-12-02):
 - **Frontend** in `frontend/` (React 19, Vite 8, TypeScript 7, ECharts 6). Hash routing (`#/time`, `#/playlists/<uri>` …), so the backend needs no SPA fallback. Pages: Overview · Over time · Playlists (+ detail) · Skipped · Status. One shared date filter (presets stored in localStorage) sends the browser's time zone. Chart colors follow the validated dataviz palette (light and dark); every chart has a table view.
 - **Visual style** from the logo (`spotiplot.jpeg`): charcoal `#212121` page with `#2a2a2a` cards in dark mode and a white light mode; brand green accent (`#37751f` light, lifted to `#4a9a2a` on charcoal); the wordmark in Lobster (OFL, bundled via `@fontsource/lobster`, header only); the equalizer as `public/vu.svg` and `favicon.svg`. Charts: plays green, skips blue. Green with the logo's yellow failed the color-vision check. Yellow and red appear only in the decorative now-playing VU meter. Top-list bars are segmented like the equalizer.
 - **Serving:** `main.py` mounts `SPOTIPLOT_STATIC_DIR` (default `spotiplot/static`) at `/` when it holds an `index.html`; otherwise the old `api/pages.py` status page is used.
-- **Delivery:** multi-stage `Dockerfile` (Node build stage on `$BUILDPLATFORM` → `/app/static`), `docker-compose.yaml` pulls `ghcr.io/idoria75/spotiplot` (or builds with `--build`), `.github/workflows/ci.yml` (ruff + pytest, `npm run build`, then a buildx amd64+arm64 image pushed on `master`/`v2`/`vX.Y.Z`). README rewritten for the dashboard.
+- **Delivery:** multi-stage `Dockerfile` (Node build stage on `$BUILDPLATFORM` → `/app/static`), `docker-compose.yaml` builds from the checkout, `.github/workflows/ci.yml` (ruff + pytest, `npm run build`, then a buildx amd64+arm64 build check; nothing is published). README rewritten for the dashboard.
 
 Still to do for Stage 2:
 
 1. **Look at it**: dark mode on desktop is in daily use. Still to check: light mode (the theme follows the OS/browser `prefers-color-scheme`; there is no in-app toggle), a phone, and the Podcasts page with data.
 2. **Build the image** (`docker compose up -d --build`); this Dockerfile has not been built yet.
-3. **First CI run**: push `v2` and check all three jobs. After the first push, make the GHCR package public (GitHub → Packages → spotiplot → settings) so `docker compose pull` works without login.
+3. ~~**First CI run**~~: done, all three jobs pass.
 4. **Real data**: check the library sync against the real account and the four views against real listening (plan acceptance criteria).
 5. **Screenshots** for the README.
 

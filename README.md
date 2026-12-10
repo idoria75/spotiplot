@@ -80,9 +80,7 @@ Runs spotiplot on your own computer. You need:
    PUBLIC_URL=http://127.0.0.1:8000
    ```
 
-4. **Start:** `docker compose up -d`. This uses the prebuilt image
-   (`ghcr.io/idoria75/spotiplot`, amd64 and arm64). Add `--build` to build it from your checkout
-   instead.
+4. **Start:** `docker compose up -d --build`. The first build takes a few minutes.
 
 5. **Log in:** open <http://127.0.0.1:8000>, go to *Status* and click *Log in with Spotify*.
 
@@ -91,7 +89,7 @@ Listen to some music; the charts fill in as plays are recorded.
 > **Fair shuffle is on by default.** If you turn on Spotify's regular shuffle, spotiplot adds
 > songs to your queue. To stop it doing that, set `SPOTIPLOT_FAIR_SHUFFLE=off` in `.env`.
 
-To update: `git pull && docker compose pull && docker compose up -d`
+To update: `git pull && docker compose up -d --build`
 
 ## Running it on a server
 
@@ -195,8 +193,8 @@ it serves a minimal status page.
 A new chart is one SQL query in `backend/spotiplot/db/stats.py`, one endpoint in
 `backend/spotiplot/api/stats.py` and one component in `frontend/src/pages/`.
 
-CI (`.github/workflows/ci.yml`) lints and tests both halves, then builds the image for amd64 and
-arm64 and pushes it to GHCR on pushes to `master`/`v2` and on `vX.Y.Z` tags.
+CI (`.github/workflows/ci.yml`) lints and tests both halves, then checks that the image builds for
+amd64 and arm64. It doesn't publish it.
 
 Set `SPOTIPLOT_RECORD_DIR` to save every raw `GET /me/player` (and `GET /me/player/queue`) response as JSONL. That's useful
 for turning real listening into test fixtures.
